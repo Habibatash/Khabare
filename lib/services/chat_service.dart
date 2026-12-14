@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'app_backend.dart';
+import 'auth_validation.dart';
 
 class ChatService {
   ChatService(this.backend, this.userId, {this.demo = false});
@@ -196,12 +197,7 @@ class ChatService {
       }
       return;
     }
-    await backend.client!
-        .from('messages')
-        .update({'status': 'read'})
-        .eq('chat_id', chatId)
-        .neq('sender_id', userId)
-        .neq('status', 'read');
+    await backend.client!.rpc('mark_chat_read', params: {'p_chat_id': chatId});
   }
 
   Future<void> updateMembership(String chatId, String field, bool value) async {
@@ -211,11 +207,16 @@ class ChatService {
       }
       return;
     }
-    await backend.client!
-        .from('chat_members')
-        .update({field: value})
-        .eq('chat_id', chatId)
-        .eq('user_id', userId);
+    const allowedFields = {'is_pinned', 'is_archived', 'is_muted'};
+    if (!allowedFields.contains(field)) {
+      throw ArgumentError.value(field, 'field', 'Unsupported chat preference.');
+    }
+    await backend.client!.rpc('set_chat_preferences', params: {
+      'p_chat_id': chatId,
+      'p_is_pinned': field == 'is_pinned' ? value : null,
+      'p_is_archived': field == 'is_archived' ? value : null,
+      'p_is_muted': field == 'is_muted' ? value : null,
+    });
   }
 
   Future<void> removeChatForMe(String chatId) async {
@@ -247,10 +248,12 @@ class ChatService {
       }
       return;
     }
-    final values = <String, dynamic>{};
-    if (starred != null) values['is_starred'] = starred;
-    if (deleted != null) values['is_deleted'] = deleted;
-    await backend.client!.from('messages').update(values).eq('id', id);
+    if (starred == null && deleted == null) return;
+    await backend.client!.rpc('set_message_flags', params: {
+      'p_message_id': id,
+      'p_is_starred': starred,
+      'p_is_deleted': deleted,
+    });
   }
 
   Future<List<Map<String, dynamic>>> searchProfiles(String query) async {
@@ -263,21 +266,13 @@ class ChatService {
           row['name'].toString().contains(query) ||
           row['phone'].toString().contains(query)).toList();
     }
-    final safe = query.replaceAll(',', ' ').trim();
-    if (safe.isEmpty) {
-      return await backend.client!
-          .from('profiles')
-          .select('id,phone,name,about,avatar_url,is_online,last_seen')
-          .neq('id', userId)
-          .limit(40);
-    }
-    final rows = await backend.client!
-        .from('profiles')
-        .select('id,phone,name,about,avatar_url,is_online,last_seen')
-        .neq('id', userId)
-        .or('name.ilike.%$safe%,phone.ilike.%$safe%')
-        .limit(40);
-    return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    final safe = query.trim();
+    if (!isValidProfileSearchQuery(safe)) return [];
+    final rows = await backend.client!.rpc(
+      'search_profiles',
+      params: {'p_query': safe},
+    ) as List<dynamic>;
+    return rows.map((row) => Map<String, dynamic>.from(row as Map)).toList();
   }
 
   Future<String> createDirectChat(Map<String, dynamic> other) async {
@@ -292,17 +287,11 @@ class ChatService {
       demoMessages[id] = [];
       return id;
     }
-    final created = await backend.client!
-        .from('chats')
-        .insert({'is_group': false, 'name': other['name'] ?? other['phone']})
-        .select('id')
-        .single();
-    final chatId = created['id'].toString();
-    await backend.client!.from('chat_members').insert([
-      {'chat_id': chatId, 'user_id': userId},
-      {'chat_id': chatId, 'user_id': other['id']},
-    ]);
-    return chatId;
+    final chatId = await backend.client!.rpc(
+      'create_direct_chat',
+      params: {'p_other_user_id': other['id'].toString()},
+    );
+    return chatId.toString();
   }
 
   Future<String> createGroup(String name, List<String> memberIds) async {
@@ -316,17 +305,11 @@ class ChatService {
       demoMessages[id] = [];
       return id;
     }
-    final created = await backend.client!
-        .from('chats')
-        .insert({'is_group': true, 'name': name})
-        .select('id')
-        .single();
-    final chatId = created['id'].toString();
-    final members = <String>{userId, ...memberIds};
-    await backend.client!.from('chat_members').insert(
-          members.map((id) => {'chat_id': chatId, 'user_id': id}).toList(),
-        );
-    return chatId;
+    final chatId = await backend.client!.rpc('create_group_chat', params: {
+      'p_name': name,
+      'p_member_ids': memberIds,
+    });
+    return chatId.toString();
   }
 
   Future<List<Map<String, dynamic>>> statuses() async {

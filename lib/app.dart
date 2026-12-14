@@ -13,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'services/app_backend.dart';
+import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
 
 const waGreen = Color(0xFF008069);
@@ -488,9 +489,7 @@ class _OtpScreenState extends State<OtpScreen> {
 
   Future<void> _verify() async {
     final token = otp.text.trim();
-    final validLength = token.length == 6 || token.length == 8;
-    final numericOnly = token.codeUnits.every((digit) => digit >= 48 && digit <= 57);
-    if (!validLength || !numericOnly) {
+    if (!isValidEmailOtp(token)) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -900,7 +899,18 @@ class _NewChatScreenState extends State<NewChatScreen> {
         if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError) return Center(child: Text(tr(context, 'لټون ناکام شو.', 'Search failed.')));
         final people = snapshot.data ?? [];
-        if (people.isEmpty) return Center(child: Text(tr(context, 'کاروونکی ونه موندل شو.', 'No users found.')));
+        if (query.text.trim().length < 3) {
+          return Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              tr(context, 'د لټون لپاره لږ تر لږه ۳ توري یا د شمېرې ۳ عدد ولیکئ.', 'Type at least 3 characters or digits to search.'),
+              textAlign: TextAlign.center,
+            ),
+          ));
+        }
+        if (people.isEmpty) {
+          return Center(child: Text(tr(context, 'کاروونکی ونه موندل شو.', 'No users found.')));
+        }
         return ListView.builder(itemCount: people.length, itemBuilder: (context, index) {
           final person = people[index];
           return ListTile(leading: _Avatar(name: (person['name'] ?? '?').toString(), url: person['avatar_url']?.toString()),
@@ -1406,8 +1416,18 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     if (result == null) return;
     setState(() => disappear = result);
     if (!widget.state.demoMode && widget.state.client != null) {
-      try { await widget.state.client!.from('chats').update({'disappear_duration': result.isEmpty ? null : result}).eq('id', widget.chat['id'].toString()); }
-      catch (error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString()))); }
+      try {
+        await widget.state.client!.rpc('set_chat_disappear_duration', params: {
+          'p_chat_id': widget.chat['id'].toString(),
+          'p_duration': result.isEmpty ? null : result,
+        });
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+        }
+      }
     }
   }
   @override
