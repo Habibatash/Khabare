@@ -16,6 +16,9 @@ The first security baseline has already been applied. This setup adds the Phase 
 7. In a third New Query, run migration 20261214000400_contact_discovery.sql:
    https://github.com/Habibatash/Khabare/blob/main/supabase/migrations/20261214000400_contact_discovery.sql
 8. Wait for the success message.
+9. In a fourth New Query, run migration 20261214000500_communities.sql:
+   https://github.com/Habibatash/Khabare/blob/main/supabase/migrations/20261214000500_communities.sql
+10. Wait for the success message.
 
 ## What migration 002 adds
 
@@ -52,11 +55,14 @@ Run:
         'user_privacy_settings',
         'channels',
         'channel_members',
-        'channel_posts'
+        'channel_posts',
+        'communities',
+        'community_members',
+        'community_groups'
       )
     order by c.relname;
 
-All seven public tables must show true. The contact lookup rate-limit table is in the private schema and is not exposed through the Data API.
+All ten public tables must show true. The contact lookup rate-limit table is in the private schema and is not exposed through the Data API.
 
 ## What migration 004 adds
 
@@ -68,6 +74,17 @@ All seven public tables must show true. The contact lookup rate-limit table is i
 
 The mobile app asks the user before it reads contacts. Contact names and emails are not sent. Phone numbers are transmitted to Supabase for matching, so the permission dialog discloses this.
 
+## What migration 005 adds
+
+- Separate communities, community membership and community sub-group tables.
+- Public/private community visibility.
+- Community owner/admin roles.
+- Real sub-groups linked to actual chats.
+- Authenticated RPCs for create/join/leave community, create sub-group and join a sub-group.
+- A unique index on chat_members(chat_id,user_id); existing duplicate memberships are not silently deleted. If the index fails because duplicate rows already exist, stop and inspect them before retrying.
+
+Only a community owner or admin can create sub-groups. Community members can choose to join a sub-group; joining adds the user to that actual Supabase chat.
+
 ## Test with two non-production accounts
 
 1. Create a public channel using account A.
@@ -75,8 +92,10 @@ The mobile app asks the user before it reads contacts. Contact names and emails 
 3. Confirm B can view channel posts but cannot publish to A's channel.
 4. From A, publish a text post and an image post.
 5. From B, unfollow; confirm the channel is no longer in B's followed list.
-6. Create a direct chat, block the other account, and confirm the blocked account cannot send new direct messages.
-7. Test block/unblock and report only with test accounts.
+6. From A, create a community and add a sub-group; invite B to that sub-group.
+7. From B, open the community and confirm that B can join the sub-group and then see its real messages.
+8. Create a direct chat, block the other account, and confirm the blocked account cannot send new direct messages.
+9. Test block/unblock and report only with test accounts.
 
 ## Important limits still requiring owner/provider setup
 
