@@ -12,6 +12,7 @@ Native Flutter messaging application. Pashto (RTL) is the default language; Engl
 - Status text/image posts with a timed viewer and 24-hour expiry.
 - Public channels: create, follow/unfollow and publish text/image posts (requires channel SQL migration).
 - Opt-in native Contacts discovery: phone-only matching, with contact names retained locally (requires contacts SQL migration).
+- Separate communities, owner/admin roles and real chat sub-groups with join/leave flows (requires communities SQL migration).
 - Device App Lock using Android biometric or secure device credential.
 - Temporary cache size measurement and clear-cache action.
 - GitHub Actions Android release APK build on pushes to main.
@@ -25,6 +26,7 @@ For Phase 2 social security, execute in this order:
 1. supabase/migrations/20261214000200_phase_two_social_security.sql
 2. supabase/migrations/20261214000300_channels.sql
 3. supabase/migrations/20261214000400_contact_discovery.sql
+4. supabase/migrations/20261214000500_communities.sql
 
 Follow supabase/SECURITY_DEPLOYMENT.md and supabase/PHASE_TWO_DEPLOYMENT.md. Contact matching asks for permission and explicit consent; only normalized phone numbers are submitted for matching, while contact names remain on the device. Back up the database before applying migrations. These scripts create new tables and replace selected policies/functions; review them before running in production.
 
