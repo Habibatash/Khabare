@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'services/app_backend.dart';
 import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
+import 'services/channel_service.dart';
 import 'services/device_security.dart';
 import 'services/secure_chat_lock.dart';
 
@@ -1796,7 +1797,19 @@ class _UpdatesTabState extends State<UpdatesTab> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StatusViewerScreen(status: row, statuses: statuses))),
       )),
       if (statuses.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Text(tr(context, 'تر اوسه نوي سټېټسونه نشته.', 'No recent updates yet.'), textAlign: TextAlign.center)),
-      const Divider(), ListTile(leading: const Icon(Icons.newspaper), title: Text(tr(context, 'چینلونه', 'Channels')), subtitle: Text(tr(context, 'د خبرونو او خوښې منځپانګې چینلونه', 'News and interest channels'))),
+      const Divider(),
+      ListTile(
+        leading: const CircleAvatar(
+          backgroundColor: Color(0xFF174F3E),
+          child: Icon(Icons.campaign_outlined, color: Colors.white),
+        ),
+        title: Text(tr(context, 'چینلونه', 'Channels')),
+        subtitle: Text(tr(context, 'چینلونه تعقیب او خپل چینل جوړ کړئ', 'Follow channels and create your own')),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => ChannelsScreen(state: widget.state),
+        )),
+      ),
     ]));
   });
 }
@@ -1995,6 +2008,453 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
       ),
     );
   }
+}
+
+class ChannelsScreen extends StatefulWidget {
+  const ChannelsScreen({super.key, required this.state});
+  final AppState state;
+
+  @override
+  State<ChannelsScreen> createState() => _ChannelsScreenState();
+}
+
+class _ChannelsScreenState extends State<ChannelsScreen> {
+  late final ChannelService service;
+  late Future<List<Map<String, dynamic>>> future;
+
+  @override
+  void initState() {
+    super.initState();
+    service = ChannelService(
+      widget.state.backend,
+      widget.state.userId,
+      demo: widget.state.demoMode,
+    );
+    future = service.listChannels();
+  }
+
+  void _reload() => setState(() => future = service.listChannels());
+
+  Future<void> _createChannel() async {
+    final title = TextEditingController();
+    final description = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(context, 'نوی چینل', 'Create a channel')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: title,
+              maxLength: 80,
+              decoration: InputDecoration(labelText: tr(context, 'د چینل نوم', 'Channel name')),
+            ),
+            TextField(
+              controller: description,
+              maxLength: 500,
+              maxLines: 3,
+              decoration: InputDecoration(labelText: tr(context, 'تشریح', 'Description')),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(tr(context, 'لغوه', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(tr(context, 'جوړول', 'Create')),
+          ),
+        ],
+      ),
+    );
+    final name = title.text.trim();
+    final about = description.text.trim();
+    title.dispose();
+    description.dispose();
+    if (result != true || name.length < 2) return;
+
+    try {
+      final id = await service.createChannel(title: name, description: about);
+      _reload();
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => ChannelDetailScreen(
+          state: widget.state,
+          service: service,
+          channel: {
+            'id': id,
+            'owner_id': widget.state.userId,
+            'title': name,
+            'description': about,
+            'is_owner': true,
+            'is_following': true,
+          },
+        ),
+      ));
+      _reload();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(tr(context, 'چینلونه', 'Channels')),
+      actions: [
+        IconButton(
+          tooltip: tr(context, 'چینل جوړول', 'Create channel'),
+          onPressed: _createChannel,
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _ErrorView(
+            message: snapshot.error.toString(),
+            onRetry: _reload,
+          );
+        }
+        final channels = snapshot.data ?? [];
+        if (channels.isEmpty) {
+          return ListView(
+            children: [
+              const SizedBox(height: 80),
+              const Icon(Icons.campaign_outlined, size: 58, color: waGreen),
+              const SizedBox(height: 14),
+              Center(
+                child: Text(
+                  tr(context, 'تر اوسه عام چینل نشته.', 'No public channels yet.'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Center(
+                child: FilledButton.icon(
+                  onPressed: _createChannel,
+                  icon: const Icon(Icons.add),
+                  label: Text(tr(context, 'لومړی چینل جوړ کړئ', 'Create the first channel')),
+                ),
+              ),
+            ],
+          );
+        }
+        return RefreshIndicator(
+          onRefresh: () async => _reload(),
+          child: ListView.separated(
+            itemCount: channels.length,
+            separatorBuilder: (_, __) => const Divider(height: 1, indent: 78),
+            itemBuilder: (context, index) {
+              final channel = channels[index];
+              return ListTile(
+                leading: _Avatar(
+                  name: (channel['title'] ?? '?').toString(),
+                  url: channel['avatar_url']?.toString(),
+                ),
+                title: Text((channel['title'] ?? '').toString()),
+                subtitle: Text(
+                  (channel['description'] ?? '').toString().isEmpty
+                      ? tr(context, 'چینل', 'Channel')
+                      : (channel['description'] ?? '').toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: channel['is_following'] == true
+                    ? const Icon(Icons.chevron_right)
+                    : TextButton(
+                        onPressed: () async {
+                          try {
+                            await service.follow(channel['id'].toString());
+                            _reload();
+                          } catch (error) {
+                            if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(error.toString())),
+                            );
+                          }
+                        },
+                        child: Text(tr(context, 'تعقیبول', 'Follow')),
+                      ),
+                onTap: () async {
+                  await Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => ChannelDetailScreen(
+                      state: widget.state,
+                      service: service,
+                      channel: channel,
+                    ),
+                  ));
+                  _reload();
+                },
+              );
+            },
+          ),
+        );
+      },
+    ),
+    floatingActionButton: FloatingActionButton(
+      onPressed: _createChannel,
+      backgroundColor: waBright,
+      foregroundColor: const Color(0xFF07110E),
+      child: const Icon(Icons.add),
+    ),
+  );
+}
+
+class ChannelDetailScreen extends StatefulWidget {
+  const ChannelDetailScreen({
+    super.key,
+    required this.state,
+    required this.service,
+    required this.channel,
+  });
+  final AppState state;
+  final ChannelService service;
+  final Map<String, dynamic> channel;
+
+  @override
+  State<ChannelDetailScreen> createState() => _ChannelDetailScreenState();
+}
+
+class _ChannelDetailScreenState extends State<ChannelDetailScreen> {
+  late Future<List<Map<String, dynamic>>> posts;
+  bool following = false;
+  bool owner = false;
+  bool busy = false;
+  final postText = TextEditingController();
+
+  String get channelId => widget.channel['id'].toString();
+
+  @override
+  void initState() {
+    super.initState();
+    posts = widget.service.posts(channelId);
+    following = widget.channel['is_following'] == true;
+    owner = widget.channel['is_owner'] == true ||
+        widget.channel['owner_id']?.toString() == widget.state.userId;
+  }
+
+  @override
+  void dispose() {
+    postText.dispose();
+    super.dispose();
+  }
+
+  Future<void> _follow() async {
+    setState(() => busy = true);
+    try {
+      if (following) {
+        await widget.service.unfollow(channelId);
+      } else {
+        await widget.service.follow(channelId);
+      }
+      if (mounted) setState(() => following = !following);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _publish({String? mediaUrl, String mediaType = 'text'}) async {
+    final value = postText.text.trim();
+    if (value.isEmpty && mediaUrl == null) return;
+    setState(() => busy = true);
+    try {
+      await widget.service.publish(
+        channelId: channelId,
+        content: value,
+        mediaUrl: mediaUrl,
+        mediaType: mediaType,
+      );
+      postText.clear();
+      if (mounted) setState(() => posts = widget.service.posts(channelId));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _pickPostImage() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 85,
+      maxWidth: 1600,
+    );
+    if (image == null) return;
+    setState(() => busy = true);
+    try {
+      final url = await widget.state.backend.upload(File(image.path));
+      await _publish(mediaUrl: url, mediaType: 'image');
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text((widget.channel['title'] ?? '').toString()),
+      actions: [
+        if (!owner)
+          TextButton(
+            onPressed: busy ? null : _follow,
+            child: Text(
+              following
+                  ? tr(context, 'تعقیب پرېښودل', 'Unfollow')
+                  : tr(context, 'تعقیبول', 'Follow'),
+            ),
+          ),
+      ],
+    ),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              _Avatar(
+                name: (widget.channel['title'] ?? '?').toString(),
+                url: widget.channel['avatar_url']?.toString(),
+                radius: 30,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (widget.channel['title'] ?? '').toString(),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      (widget.channel['description'] ?? '').toString(),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        if (owner)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                TextField(
+                  controller: postText,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 4000,
+                  decoration: InputDecoration(
+                    hintText: tr(context, 'د چینل تازه ولیکئ...', 'Write a channel update...'),
+                  ),
+                ),
+                Row(
+                  children: [
+                    IconButton(
+                      onPressed: busy ? null : _pickPostImage,
+                      icon: const Icon(Icons.image_outlined),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: busy ? null : () => _publish(),
+                      icon: const Icon(Icons.send_rounded),
+                      label: Text(tr(context, 'خپرول', 'Publish')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: posts,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Text(snapshot.error.toString()));
+              }
+              final rows = snapshot.data ?? [];
+              if (rows.isEmpty) {
+                return Center(
+                  child: Text(tr(context, 'تر اوسه کوم پوسټ نشته.', 'No posts yet.')),
+                );
+              }
+              return RefreshIndicator(
+                onRefresh: () async => setState(() => posts = widget.service.posts(channelId)),
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    final media = (row['media_url'] ?? '').toString();
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if ((row['content'] ?? '').toString().isNotEmpty)
+                              Text((row['content'] ?? '').toString()),
+                            if (media.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.network(
+                                  media,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const SizedBox(
+                                    height: 120,
+                                    child: Center(child: Icon(Icons.broken_image_outlined)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            Text(
+                              _time(row['created_at']),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class CommunitiesTab extends StatefulWidget {
