@@ -123,17 +123,25 @@ for insert to authenticated with check (
   and not private.is_direct_chat_blocked(chat_id, (select auth.uid()))
 );
 
+create or replace function private.is_user_blocked_between(p_user_id uuid, p_other_user_id uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $
+  select exists (
+    select 1 from public.user_blocks b
+    where (b.blocker_id = p_user_id and b.blocked_id = p_other_user_id)
+       or (b.blocker_id = p_other_user_id and b.blocked_id = p_user_id)
+  );
+$;
+revoke all on function private.is_user_blocked_between(uuid, uuid) from public, anon;
+grant execute on function private.is_user_blocked_between(uuid, uuid) to authenticated;
+
 drop policy if exists profiles_select_self_or_chat_contact on public.profiles;
 create policy profiles_select_self_or_chat_contact on public.profiles
 for select to authenticated using (
   id = (select auth.uid())
   or (
     private.shares_chat_with(id)
-    and not exists (
-      select 1 from public.user_blocks b
-      where (b.blocker_id = (select auth.uid()) and b.blocked_id = id)
-         or (b.blocker_id = id and b.blocked_id = (select auth.uid()))
-    )
+    and not private.is_user_blocked_between((select auth.uid()), id)
   )
 );
 
