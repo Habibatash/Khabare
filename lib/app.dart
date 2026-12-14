@@ -17,6 +17,7 @@ import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
 import 'services/channel_service.dart';
 import 'services/contact_discovery.dart';
+import 'services/community_service.dart';
 import 'services/device_security.dart';
 import 'services/secure_chat_lock.dart';
 
@@ -1845,10 +1846,17 @@ class _NewContactScreenState extends State<NewContactScreen> {
 }
 
 class GroupComposerScreen extends StatefulWidget {
-  const GroupComposerScreen({super.key, required this.state, required this.service, required this.broadcast});
+  const GroupComposerScreen({
+    super.key,
+    required this.state,
+    required this.service,
+    required this.broadcast,
+    this.communityId,
+  });
   final AppState state;
   final ChatService service;
   final bool broadcast;
+  final String? communityId;
   @override
   State<GroupComposerScreen> createState() => _GroupComposerScreenState();
 }
@@ -1863,8 +1871,14 @@ class _GroupComposerScreenState extends State<GroupComposerScreen> {
   @override
   void dispose() { name.dispose(); search.dispose(); super.dispose(); }
   Future<void> _create() async {
-    if (selected.isEmpty) { _notice(tr(context, 'لږ تر لږه یو تماس وټاکئ.', 'Select at least one contact.')); return; }
-    if (name.text.trim().isEmpty) { _notice(tr(context, 'نوم ولیکئ.', 'Enter a name.')); return; }
+    if (selected.isEmpty && widget.communityId == null) {
+      _notice(tr(context, 'لږ تر لږه یو تماس وټاکئ.', 'Select at least one contact.'));
+      return;
+    }
+    if (name.text.trim().isEmpty) {
+      _notice(tr(context, 'نوم ولیکئ.', 'Enter a name.'));
+      return;
+    }
     try {
       if (widget.broadcast) {
         for (final id in selected) {
@@ -1872,17 +1886,36 @@ class _GroupComposerScreenState extends State<GroupComposerScreen> {
           final chatId = await widget.service.createDirectChat(target);
           await widget.service.sendMessage(chatId: chatId, content: name.text.trim());
         }
+      } else if (widget.communityId != null) {
+        final communityService = CommunityService(
+          widget.state.backend,
+          widget.state.userId,
+          demo: widget.state.demoMode,
+        );
+        await communityService.createCommunityGroup(
+          communityId: widget.communityId!,
+          title: name.text.trim(),
+          memberIds: selected.toList(),
+        );
       } else {
         await widget.service.createGroup(name.text.trim(), selected.toList());
       }
       if (!mounted) return;
-      Navigator.popUntil(context, (route) => route.isFirst);
-    } catch (error) { _notice(error.toString()); }
+      Navigator.pop(context);
+    } catch (error) {
+      _notice(error.toString());
+    }
   }
   void _notice(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.broadcast ? tr(context, 'نوی بروډکاسټ', 'New broadcast') : tr(context, 'نوې ډله', 'New group'))),
+    appBar: AppBar(title: Text(
+      widget.broadcast
+          ? tr(context, 'نوی بروډکاسټ', 'New broadcast')
+          : widget.communityId != null
+              ? tr(context, 'د ټولنې فرعي ډله', 'Community sub-group')
+              : tr(context, 'نوې ډله', 'New group'),
+    )),
     body: Column(children: [
       Padding(padding: const EdgeInsets.all(12), child: TextField(controller: name, decoration: InputDecoration(labelText: tr(context, 'د ډلې نوم', 'Group name')))),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextField(controller: search,
@@ -2713,36 +2746,347 @@ class CommunitiesTab extends StatefulWidget {
 }
 
 class _CommunitiesTabState extends State<CommunitiesTab> {
+  late final CommunityService communities;
   late Future<List<Map<String, dynamic>>> future;
+
   @override
-  void initState() { super.initState(); future = widget.service.listChats(); }
-  void reload() => setState(() => future = widget.service.listChats());
-  Future<void> _createCommunity() async {
-    final name = TextEditingController();
-    final result = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: Text(tr(context, 'نوې ټولنه', 'New community')),
-      content: TextField(controller: name, decoration: InputDecoration(hintText: tr(context, 'د ټولنې نوم', 'Community name'))),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr(context, 'لغوه', 'Cancel'))), FilledButton(onPressed: () => Navigator.pop(context, name.text.trim()), child: Text(tr(context, 'جوړول', 'Create')))],
-    ));
-    name.dispose();
-    if (result == null || result.isEmpty) return;
-    try { await widget.service.createGroup(result, []); reload(); } catch (error) { _notice(error.toString()); }
+  void initState() {
+    super.initState();
+    communities = CommunityService(widget.state.backend, widget.state.userId, demo: widget.state.demoMode);
+    future = communities.listCommunities();
   }
-  void _notice(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  void reload() => setState(() => future = communities.listCommunities());
+  void _notice(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+
+  Future<void> _createCommunity() async {
+    final title = TextEditingController();
+    final description = TextEditingController();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(context, 'نوې ټولنه جوړول', 'Create a community')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: title, maxLength: 80, decoration: InputDecoration(labelText: tr(context, 'د ټولنې نوم', 'Community name'))),
+            TextField(controller: description, maxLength: 500, maxLines: 3, decoration: InputDecoration(labelText: tr(context, 'تشریح', 'Description'))),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                tr(context, 'عامه ټولنه: نور کاروونکي ورګډېدای شي.', 'Public community: other users can join.'),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(tr(context, 'لغوه', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(tr(context, 'جوړول', 'Create'))),
+        ],
+      ),
+    );
+    final name = title.text.trim();
+    final about = description.text.trim();
+    title.dispose();
+    description.dispose();
+    if (approved != true || name.length < 2) return;
+
+    try {
+      final id = await communities.createCommunity(title: name, description: about);
+      reload();
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => CommunityDetailScreen(
+          state: widget.state,
+          chatService: widget.service,
+          communityService: communities,
+          community: {
+            'id': id,
+            'owner_id': widget.state.userId,
+            'title': name,
+            'description': about,
+            'is_public': true,
+            'is_member': true,
+            'is_admin': true,
+            'role': 'owner',
+          },
+        ),
+      ));
+      reload();
+    } catch (error) {
+      _notice(error.toString());
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic> community) async {
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => CommunityDetailScreen(
+        state: widget.state,
+        chatService: widget.service,
+        communityService: communities,
+        community: community,
+      ),
+    ));
+    reload();
+  }
+
+  Future<void> _join(Map<String, dynamic> community) async {
+    try {
+      await communities.joinCommunity(community['id'].toString());
+      reload();
+      _notice(tr(context, 'تاسو له ټولنې سره یوځای شوئ.', 'You joined the community.'));
+    } catch (error) {
+      _notice(error.toString());
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(future: future, builder: (context, snapshot) {
-    final groups = (snapshot.data ?? []).where((row) => row['is_group'] == true).toList();
-    return ListView(children: [
-      ListTile(leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.groups, color: Colors.white)), title: Text(tr(context, 'نوې ټولنه', 'New community')),
-        subtitle: Text(tr(context, 'ډلې سره یو ځای کړئ', 'Bring groups together')), onTap: _createCommunity),
-      const Divider(), Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'ستاسو ډلې او ټولنې', 'Your groups and communities'), style: const TextStyle(fontWeight: FontWeight.w700))),
-      if (groups.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(tr(context, 'تر اوسه کومه ډله نشته.', 'No groups yet.'), textAlign: TextAlign.center)),
-      ...groups.map((group) => ListTile(leading: _Avatar(name: (group['name'] ?? '?').toString()), title: Text((group['name'] ?? '').toString()), subtitle: Text(tr(context, 'غړي او فرعي ډلې', 'Members and sub-groups')),
-        trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(state: widget.state, chat: group))))),
-      Padding(padding: const EdgeInsets.all(16), child: OutlinedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupComposerScreen(state: widget.state, service: widget.service, broadcast: false))), icon: const Icon(Icons.add), label: Text(tr(context, 'نوې ډله جوړه کړئ', 'Create a new group')))),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(tr(context, 'د ورکړل شوي سکیما له مخې ټولنې د ډلو په chats جدول کې ثبتېږي.', 'Communities are represented by group chats because the supplied schema has no separate communities table.'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
-    ]);
+  Widget build(BuildContext context) => FutureBuilder<List<Map<String, dynamic>>>(
+    future: future,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return _ErrorView(message: snapshot.error.toString(), onRetry: reload);
+      }
+      final rows = snapshot.data ?? [];
+      final mine = rows.where((row) => row['is_member'] == true).toList();
+      final discover = rows.where((row) => row['is_member'] != true).toList();
+      return RefreshIndicator(
+        onRefresh: () async => reload(),
+        child: ListView(
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(child: Text(tr(context, 'ستاسو ټولنې', 'Your communities'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                  TextButton.icon(onPressed: _createCommunity, icon: const Icon(Icons.add, size: 18), label: Text(tr(context, 'جوړول', 'Create'))),
+                ],
+              ),
+            ),
+            if (mine.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 22),
+                child: Column(
+                  children: [
+                    const Icon(Icons.groups_2_outlined, size: 48, color: waGreen),
+                    const SizedBox(height: 12),
+                    Text(
+                      tr(context, 'ټولنه جوړه کړئ او خپلې ډلې په یوه ځای کې راټولې کړئ.', 'Create a community to bring related groups together.'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.icon(onPressed: _createCommunity, icon: const Icon(Icons.add), label: Text(tr(context, 'نوې ټولنه', 'New community'))),
+                  ],
+                ),
+              ),
+            ...mine.map((community) => ListTile(
+              leading: const CircleAvatar(backgroundColor: Color(0xFF174F3E), child: Icon(Icons.groups_2, color: Colors.white)),
+              title: Text((community['title'] ?? '').toString()),
+              subtitle: Text(
+                (community['description'] ?? '').toString().isEmpty
+                    ? tr(context, 'ټولنه او فرعي ډلې', 'Community and sub-groups')
+                    : (community['description'] ?? '').toString(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(community),
+            )),
+            if (discover.isNotEmpty) ...[
+              const Divider(height: 28),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+                child: Text(tr(context, 'عامې ټولنې', 'Discover communities'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              ...discover.map((community) => ListTile(
+                leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.groups_outlined, color: Colors.white)),
+                title: Text((community['title'] ?? '').toString()),
+                subtitle: Text((community['description'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: TextButton(onPressed: () => _join(community), child: Text(tr(context, 'یوځای کېدل', 'Join'))),
+                onTap: () => _open(community),
+              )),
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class CommunityDetailScreen extends StatefulWidget {
+  const CommunityDetailScreen({
+    super.key,
+    required this.state,
+    required this.chatService,
+    required this.communityService,
+    required this.community,
   });
+  final AppState state;
+  final ChatService chatService;
+  final CommunityService communityService;
+  final Map<String, dynamic> community;
+
+  @override
+  State<CommunityDetailScreen> createState() => _CommunityDetailScreenState();
+}
+
+class _CommunityDetailScreenState extends State<CommunityDetailScreen> {
+  late Future<List<Map<String, dynamic>>> groups;
+  bool busy = false;
+
+  String get communityId => widget.community['id'].toString();
+  bool get isAdmin => widget.community['is_admin'] == true ||
+      widget.community['owner_id']?.toString() == widget.state.userId;
+
+  @override
+  void initState() {
+    super.initState();
+    groups = widget.communityService.listGroups(communityId);
+  }
+
+  void _reload() => setState(() => groups = widget.communityService.listGroups(communityId));
+
+  Future<void> _createGroup() async {
+    await Navigator.push(context, MaterialPageRoute(
+      builder: (_) => GroupComposerScreen(
+        state: widget.state,
+        service: widget.chatService,
+        broadcast: false,
+        communityId: communityId,
+      ),
+    ));
+    _reload();
+  }
+
+  Future<void> _joinGroup(Map<String, dynamic> row) async {
+    setState(() => busy = true);
+    try {
+      final chatId = await widget.communityService.joinCommunityGroup(
+        communityId: communityId,
+        chatId: row['chat_id'].toString(),
+      );
+      if (!mounted) return;
+      _reload();
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => ChatScreen(state: widget.state, chat: {
+          'id': chatId,
+          'name': row['title'] ?? 'Group',
+          'is_group': true,
+        }),
+      ));
+      _reload();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _leaveCommunity() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(context, 'له ټولنې وتل؟', 'Leave community?')),
+        content: Text(tr(context, 'تاسو به د دې ټولنې غړی پاتې نه شئ.', 'You will no longer be a member of this community.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(tr(context, 'لغوه', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(tr(context, 'وتل', 'Leave'))),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await widget.communityService.leaveCommunity(communityId);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text((widget.community['title'] ?? '').toString()),
+      actions: [
+        if (!isAdmin && widget.community['is_member'] == true)
+          IconButton(onPressed: _leaveCommunity, icon: const Icon(Icons.logout_rounded)),
+      ],
+    ),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const CircleAvatar(radius: 29, backgroundColor: Color(0xFF174F3E), child: Icon(Icons.groups_2_rounded, color: Colors.white, size: 27)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text((widget.community['title'] ?? '').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    Text((widget.community['description'] ?? '').toString(), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text(tr(context, 'د ټولنې ډلې', 'Community groups'), style: const TextStyle(fontWeight: FontWeight.w700))),
+              if (isAdmin)
+                TextButton.icon(onPressed: _createGroup, icon: const Icon(Icons.add, size: 18), label: Text(tr(context, 'فرعي ډله', 'Add group'))),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: groups,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+              if (snapshot.hasError) return Center(child: Text(snapshot.error.toString()));
+              final rows = snapshot.data ?? [];
+              if (rows.isEmpty) return Center(child: Text(tr(context, 'تر اوسه فرعي ډله نشته.', 'No sub-groups yet.')));
+              return ListView.separated(
+                itemCount: rows.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  final joined = row['is_joined'] == true;
+                  return ListTile(
+                    leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.group_outlined, color: Colors.white)),
+                    title: Text((row['title'] ?? '').toString()),
+                    subtitle: Text(joined ? tr(context, 'د چټ غړی یاست', 'You are a chat member') : tr(context, 'د ننوتلو لپاره Join وکړئ', 'Join to open this group')),
+                    trailing: joined
+                        ? const Icon(Icons.chevron_right)
+                        : TextButton(onPressed: busy ? null : () => _joinGroup(row), child: Text(tr(context, 'Join', 'Join'))),
+                    onTap: joined
+                        ? () => Navigator.push(context, MaterialPageRoute(
+                            builder: (_) => ChatScreen(state: widget.state, chat: {
+                              'id': row['chat_id'],
+                              'name': row['title'],
+                              'is_group': true,
+                            }),
+                          ))
+                        : () => _joinGroup(row),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class CallsTab extends StatelessWidget {
