@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -51,7 +52,7 @@ class PushNotificationService {
 
       await _refreshSubscription?.cancel();
       _refreshSubscription = messaging.onTokenRefresh.listen((newToken) {
-        unawaited(_saveToken(client, newToken));
+        unawaited(_saveToken(client, newToken).catchError((Object _) {}));
       });
       _initialized = true;
       return token != null && token.isNotEmpty;
@@ -70,10 +71,14 @@ class PushNotificationService {
   Future<void> _saveToken(SupabaseClient client, String token) async {
     if (client.auth.currentUser == null || token.trim().isEmpty) return;
     final platform = Platform.isIOS ? 'ios' : 'android';
-    await client.rpc('register_device_push_token', params: {
-      'p_token': token,
-      'p_platform': platform,
-    });
+    try {
+      await client.rpc('register_device_push_token', params: {
+        'p_token': token,
+        'p_platform': platform,
+      });
+    } catch (_) {
+      // Token registration is optional until migration 006 is applied.
+    }
   }
 
   Future<void> unregisterCurrentDevice(SupabaseClient client) async {
