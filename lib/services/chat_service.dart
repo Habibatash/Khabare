@@ -385,6 +385,74 @@ class ChatService {
     return rows.map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
+
+  Future<String?> otherMemberId(String chatId) async {
+    if (demo || !backend.isReady) return null;
+    final rows = await backend.client!
+        .from('chat_members')
+        .select('user_id')
+        .eq('chat_id', chatId)
+        .neq('user_id', userId)
+        .limit(1);
+    if (rows.isEmpty) return null;
+    return rows.first['user_id']?.toString();
+  }
+
+  Future<bool> isChatContactBlocked(String chatId) async {
+    if (demo || !backend.isReady) return false;
+    final otherId = await otherMemberId(chatId);
+    if (otherId == null) return false;
+    final row = await backend.client!
+        .from('user_blocks')
+        .select('blocked_id')
+        .eq('blocker_id', userId)
+        .eq('blocked_id', otherId)
+        .maybeSingle();
+    return row != null;
+  }
+
+  Future<void> setChatContactBlocked(String chatId, bool blocked) async {
+    if (demo || !backend.isReady) return;
+    final otherId = await otherMemberId(chatId);
+    if (otherId == null) throw StateError('د تماس کارن ونه موندل شو.');
+    await backend.client!.rpc('set_user_block', params: {
+      'p_user_id': otherId,
+      'p_blocked': blocked,
+    });
+  }
+
+  Future<void> reportChatContact({
+    required String chatId,
+    required String reason,
+    String details = '',
+  }) async {
+    if (demo || !backend.isReady) {
+      throw StateError('راپور ورکول د واقعي حساب له لارې ممکن دي.');
+    }
+    final otherId = await otherMemberId(chatId);
+    if (otherId == null) throw StateError('د تماس کارن ونه موندل شو.');
+    await backend.client!.rpc('report_user', params: {
+      'p_reported_user_id': otherId,
+      'p_chat_id': chatId,
+      'p_reason': reason,
+      'p_details': details.trim(),
+    });
+  }
+
+  Future<void> markDelivered(String chatId) async {
+    if (demo || !backend.isReady) return;
+    await backend.client!.rpc('mark_chat_delivered', params: {
+      'p_chat_id': chatId,
+    });
+  }
+
+  Future<void> setPresence(bool online) async {
+    if (demo || !backend.isReady) return;
+    await backend.client!.rpc('set_my_presence', params: {
+      'p_is_online': online,
+    });
+  }
+
   String _demoChatName(String id) {
     for (final chat in demoChats) {
       if (chat['id'] == id) return chat['name'].toString();
