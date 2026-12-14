@@ -1887,8 +1887,7 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
       ListTile(leading: const Icon(Icons.cleaning_services), title: Text(tr(context, 'د رسنیو حافظه پاکول', 'Clear media cache')), onTap: () async { final dir = await getTemporaryDirectory(); if (await dir.exists()) { for (final entity in dir.listSync()) { try { entity.deleteSync(recursive: true); } catch (_) {} } } if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'د موقتي حافظې پاکول بشپړ شول.', 'Temporary cache cleared.')))); }),
     ],
   ]));
-
-
+}
 
 class _AvatarEditor extends StatefulWidget {
   const _AvatarEditor({required this.state});
