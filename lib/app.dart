@@ -118,6 +118,9 @@ class AppState extends ChangeNotifier {
         profileReady = false;
       }
     }
+    if (user != null && client != null) {
+      unawaited(updatePresence(true));
+    }
     notifyListeners();
   }
 
@@ -207,7 +210,17 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updatePresence(bool online) async {
+    if (demoMode || client == null || user == null) return;
+    try {
+      await client!.rpc('set_my_presence', params: {'p_is_online': online});
+    } catch (_) {
+      // Presence is best-effort; a network interruption must not block app use.
+    }
+  }
+
   Future<void> signOut() async {
+    await updatePresence(false);
     if (!demoMode && client != null) await client!.auth.signOut();
     user = null;
     profile = {};
@@ -313,9 +326,10 @@ class _AppLockGateState extends State<AppLockGate>
     if (lifecycleState == AppLifecycleState.paused ||
         lifecycleState == AppLifecycleState.detached) {
       widget.state.lockForBackground();
-    } else if (lifecycleState == AppLifecycleState.resumed &&
-        widget.state.appLocked) {
-      unawaited(widget.state.unlockApp());
+      unawaited(widget.state.updatePresence(false));
+    } else if (lifecycleState == AppLifecycleState.resumed) {
+      unawaited(widget.state.updatePresence(true));
+      if (widget.state.appLocked) unawaited(widget.state.unlockApp());
     }
   }
 
@@ -1514,7 +1528,13 @@ class _ChatScreenState extends State<ChatScreen> {
   String get chatId => widget.chat['id'].toString();
 
   @override
-  void initState() { super.initState(); service = ChatService(widget.state.backend, widget.state.userId, demo: widget.state.demoMode); stream = service.messageStream(chatId); service.markRead(chatId).catchError((Object _) {}); }
+  void initState() {
+    super.initState();
+    service = ChatService(widget.state.backend, widget.state.userId, demo: widget.state.demoMode);
+    stream = service.messageStream(chatId);
+    service.markDelivered(chatId).catchError((Object _) {});
+    service.markRead(chatId).catchError((Object _) {});
+  }
   @override
   void dispose() { message.dispose(); search.dispose(); recorder.dispose(); super.dispose(); }
   void _notice(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
@@ -1739,11 +1759,34 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     ListTile(leading: const Icon(Icons.timer_outlined), title: Text(tr(context, 'ورکېدونکي پیغامونه', 'Disappearing messages')), subtitle: Text(disappear.isEmpty ? tr(context, 'بند', 'Off') : disappear), onTap: _disappear),
     SwitchListTile(secondary: const Icon(Icons.push_pin_outlined), title: Text(tr(context, 'چټ پین کول', 'Pin chat')), value: pinned, onChanged: (value) => _flag('is_pinned', value)),
     SwitchListTile(secondary: const Icon(Icons.archive_outlined), title: Text(tr(context, 'ارشیف ته لېږل', 'Archive chat')), value: archived, onChanged: (value) => _flag('is_archived', value)),
-    ListTile(leading: const Icon(Icons.block, color: Colors.red), title: Text(tr(context, 'بندول / خلاصول', 'Block / unblock')), onTap: () async {
-      final key = 'blocked_${widget.chat['id']}'; final old = widget.state.preferences.getBool(key) ?? false; await widget.state.preferences.setBool(key, !old);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, old ? 'تماس خلاص شو.' : 'تماس بند شو.', old ? 'Contact unblocked.' : 'Contact blocked.'))));
-    }),
-    ListTile(leading: const Icon(Icons.report_gmailerrorred, color: Colors.red), title: Text(tr(context, 'راپور ورکول', 'Report')), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'راپور ثبت شو.', 'Report submitted.'))))),
+    if (widget.chat['is_group'] != true) ...[
+      ListTile(leading: const Icon(Icons.block, color: Colors.red), title: Text(tr(context, 'بندول / خلاصول', 'Block / unblock')), onTap: () async {
+        try {
+          final old = await service.isChatContactBlocked(widget.chat['id'].toString());
+          await service.setChatContactBlocked(widget.chat['id'].toString(), !old);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, old ? 'تماس خلاص شو.' : 'تماس بند شو.', old ? 'Contact unblocked.' : 'Contact blocked.'))));
+        } catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }),
+      ListTile(leading: const Icon(Icons.report_gmailerrorred, color: Colors.red), title: Text(tr(context, 'راپور ورکول', 'Report')), onTap: () async {
+        const reasons = <String, String>{'spam':'سپام / Spam','harassment':'ځورونه / Harassment','impersonation':'جعلي هویت / Impersonation','scam':'درغلي / Scam','other':'نور / Other'};
+        final reason = await showDialog<String>(context: context, builder: (dialogContext) => SimpleDialog(
+          title: Text(tr(context, 'د راپور دلیل وټاکئ', 'Choose a report reason')),
+          children: reasons.entries.map((entry) => SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, entry.key),
+            child: Text(entry.value),
+          )).toList(),
+        ));
+        if (reason == null) return;
+        try {
+          await service.reportChatContact(chatId: widget.chat['id'].toString(), reason: reason);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'راپور په خوندي ډول ثبت شو.', 'Your report was securely submitted.'))));
+        } catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      }),
+    ],
   ]));
 }
 
@@ -1831,7 +1874,22 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
       default: return tr(context, 'حافظه او ډیټا', 'Storage and data');
     }
   }
-  Future<void> _save(String key, bool value) => widget.state.preferences.setBool(key, value);
+  Future<void> _save(String key, bool value) async {
+    await widget.state.preferences.setBool(key, value);
+    if (widget.page != 'privacy' || widget.state.demoMode || widget.state.client == null) return;
+    final p = widget.state.preferences;
+    try {
+      await widget.state.client!.rpc('set_my_privacy_settings', params: {
+        'p_last_seen_visible': p.getBool('privacy_last_seen') ?? true,
+        'p_profile_photo_visible': p.getBool('privacy_photo') ?? true,
+        'p_read_receipts_enabled': p.getBool('privacy_receipts') ?? true,
+      });
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${tr(context, 'د محرمیت بدلون سرور ته ونه رسېد: ', 'Privacy update was not synced: ')}$error')),
+      );
+    }
+  }
   @override
   Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(title)), body: ListView(children: [
     if (widget.page == 'account') ...[
