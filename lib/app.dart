@@ -2908,7 +2908,7 @@ class _CommunitiesTabState extends State<CommunitiesTab> {
                 title: Text((community['title'] ?? '').toString()),
                 subtitle: Text((community['description'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                 trailing: TextButton(onPressed: () => _join(community), child: Text(tr(context, 'یوځای کېدل', 'Join'))),
-                onTap: () => _open(community),
+                onTap: () => _join(community),
               )),
             ],
           ],
