@@ -1770,7 +1770,7 @@ class _UpdatesTabState extends State<UpdatesTab> {
       ...statuses.map((row) => ListTile(
         leading: Container(padding: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: waBright, width: 2)), child: _Avatar(name: (row['name'] ?? 'K').toString(), url: row['avatar_url']?.toString())),
         title: Text((row['name'] ?? '').toString()), subtitle: Text((row['content'] ?? tr(context, 'انځور', 'Photo')).toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StatusViewerScreen(status: row))),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StatusViewerScreen(status: row, statuses: statuses))),
       )),
       if (statuses.isEmpty) Padding(padding: const EdgeInsets.all(28), child: Text(tr(context, 'تر اوسه نوي سټېټسونه نشته.', 'No recent updates yet.'), textAlign: TextAlign.center)),
       const Divider(), ListTile(leading: const Icon(Icons.newspaper), title: Text(tr(context, 'چینلونه', 'Channels')), subtitle: Text(tr(context, 'د خبرونو او خوښې منځپانګې چینلونه', 'News and interest channels'))),
@@ -1778,18 +1778,217 @@ class _UpdatesTabState extends State<UpdatesTab> {
   });
 }
 
-class StatusViewerScreen extends StatelessWidget {
-  const StatusViewerScreen({super.key, required this.status});
+class StatusViewerScreen extends StatefulWidget {
+  const StatusViewerScreen({
+    super.key,
+    required this.status,
+    this.statuses = const [],
+  });
   final Map<String, dynamic> status;
+  final List<Map<String, dynamic>> statuses;
+
+  @override
+  State<StatusViewerScreen> createState() => _StatusViewerScreenState();
+}
+
+class _StatusViewerScreenState extends State<StatusViewerScreen> {
+  static const _duration = Duration(seconds: 30);
+  Timer? _timer;
+  late List<Map<String, dynamic>> items;
+  late int index;
+  double progress = 0;
+
+  Map<String, dynamic> get current => items[index];
+
+  @override
+  void initState() {
+    super.initState();
+    items = widget.statuses.isEmpty ? [widget.status] : widget.statuses;
+    final wanted = widget.status['id']?.toString();
+    final found = items.indexWhere((row) => row['id']?.toString() == wanted);
+    index = found < 0 ? 0 : found;
+    _startProgress();
+  }
+
+  void _startProgress() {
+    _timer?.cancel();
+    progress = 0;
+    const tick = Duration(milliseconds: 100);
+    _timer = Timer.periodic(tick, (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final next = progress + tick.inMilliseconds / _duration.inMilliseconds;
+      if (next >= 1) {
+        _next();
+      } else {
+        setState(() => progress = next);
+      }
+    });
+  }
+
+  void _next() {
+    if (index >= items.length - 1) {
+      _timer?.cancel();
+      if (mounted) Navigator.pop(context);
+      return;
+    }
+    setState(() => index++);
+    _startProgress();
+  }
+
+  void _previous() {
+    if (index == 0) {
+      _startProgress();
+      return;
+    }
+    setState(() => index--);
+    _startProgress();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final color = _parseColor(status['bg_color']?.toString());
-    final media = status['media_url']?.toString() ?? '';
-    return Scaffold(backgroundColor: darkBg, body: SafeArea(child: Stack(fit: StackFit.expand, children: [
-      if (media.isNotEmpty) Image.network(media, fit: BoxFit.contain) else Container(color: color, alignment: Alignment.center, padding: const EdgeInsets.all(28), child: Text((status['content'] ?? '').toString(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w600))),
-      Positioned(top: 10, left: 12, right: 12, child: Row(children: [const Expanded(child: LinearProgressIndicator(value: 1, color: Colors.white, backgroundColor: Colors.white38)), IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white))])),
-      Positioned(top: 55, left: 18, child: Text((status['name'] ?? '').toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
-    ])));
+    final row = current;
+    final color = _parseColor(row['bg_color']?.toString());
+    final media = row['media_url']?.toString() ?? '';
+    final name = (row['name'] ?? tr(context, 'خبرې کاروونکی', 'Khabare user')).toString();
+    final created = DateTime.tryParse((row['created_at'] ?? '').toString())?.toLocal();
+    final time = created == null
+        ? ''
+        : '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (details) {
+            final width = MediaQuery.of(context).size.width;
+            if (details.localPosition.dx < width / 3) {
+              _previous();
+            } else if (details.localPosition.dx > width * 2 / 3) {
+              _next();
+            } else {
+              _timer?.cancel();
+              Navigator.pop(context);
+            }
+          },
+          onLongPressStart: (_) => _timer?.cancel(),
+          onLongPressEnd: (_) => _startProgress(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (media.isNotEmpty)
+                Image.network(
+                  media,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, loading) =>
+                      loading == null ? child : const Center(child: CircularProgressIndicator()),
+                  errorBuilder: (_, __, ___) => Container(
+                    color: darkSurface,
+                    alignment: Alignment.center,
+                    child: Text(tr(context, 'انځور نه شو پرانیستلای.', 'Could not load this status image.'), style: const TextStyle(color: Colors.white)),
+                  ),
+                )
+              else
+                Container(
+                  color: color,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.all(32),
+                  child: Text(
+                    (row['content'] ?? '').toString(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 27,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 12,
+                left: 12,
+                right: 12,
+                child: Row(
+                  children: List.generate(items.length, (i) {
+                    final value = i < index ? 1.0 : i == index ? progress : 0.0;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(5),
+                          child: LinearProgressIndicator(
+                            value: value,
+                            minHeight: 3,
+                            color: Colors.white,
+                            backgroundColor: Colors.white38,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              Positioned(
+                top: 28,
+                left: 12,
+                right: 12,
+                child: Row(
+                  children: [
+                    _Avatar(
+                      name: name,
+                      url: row['avatar_url']?.toString(),
+                      radius: 17,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                          if (time.isNotEmpty)
+                            Text(time, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                bottom: 22,
+                left: 18,
+                right: 18,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(context, 'دې تازه ته ځواب ورکړئ…', 'Reply to this update…'),
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                    const Icon(Icons.favorite_border, color: Colors.white),
+                    const SizedBox(width: 18),
+                    const Icon(Icons.send_outlined, color: Colors.white),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
