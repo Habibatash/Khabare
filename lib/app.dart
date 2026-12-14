@@ -20,6 +20,7 @@ import 'services/contact_discovery.dart';
 import 'services/community_service.dart';
 import 'services/device_security.dart';
 import 'services/secure_chat_lock.dart';
+import 'services/push_notifications.dart';
 
 const waGreen = Color(0xFF008069);
 const waBright = Color(0xFF25D366);
@@ -43,6 +44,7 @@ class AppState extends ChangeNotifier {
   final SharedPreferences preferences;
   final DeviceSecurityService deviceSecurity = DeviceSecurityService();
   final SecureChatLockService secureChatLock = SecureChatLockService();
+  final PushNotificationService pushNotifications = PushNotificationService();
   User? user;
   Map<String, dynamic> profile = {};
   bool demoMode = false;
@@ -138,6 +140,8 @@ class AppState extends ChangeNotifier {
     }
     if (user != null && client != null) {
       unawaited(updatePresence(true));
+      // FCM is optional until the owner configures Firebase and migration 006.
+      unawaited(pushNotifications.initializeAndRegister(client!));
     }
     notifyListeners();
   }
@@ -239,7 +243,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     await updatePresence(false);
-    if (!demoMode && client != null) await client!.auth.signOut();
+    if (!demoMode && client != null) {
+      await pushNotifications.unregisterCurrentDevice(client!);
+      await client!.auth.signOut();
+    }
     user = null;
     profile = {};
     profileReady = false;
