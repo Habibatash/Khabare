@@ -11,5 +11,6 @@ Future<void> main() async {
   final backend = await KhabareBackend.initialize();
   final state = AppState(backend, preferences);
   await state.restore();
+  await state.initializeDeviceSecurity();
   runApp(KhabareApp(state: state));
 }
