@@ -16,6 +16,7 @@ import 'services/app_backend.dart';
 import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
 import 'services/device_security.dart';
+import 'services/secure_chat_lock.dart';
 
 const waGreen = Color(0xFF008069);
 const waBright = Color(0xFF25D366);
@@ -38,6 +39,7 @@ class AppState extends ChangeNotifier {
   final KhabareBackend backend;
   final SharedPreferences preferences;
   final DeviceSecurityService deviceSecurity = DeviceSecurityService();
+  final SecureChatLockService secureChatLock = SecureChatLockService();
   User? user;
   Map<String, dynamic> profile = {};
   bool demoMode = false;
@@ -102,6 +104,18 @@ class AppState extends ChangeNotifier {
       _unlockInProgress = false;
     }
   }
+  Future<Set<String>> getLockedChatIds() => secureChatLock.getLockedChatIds();
+
+  Future<void> setChatLocked(String chatId, bool locked) =>
+      secureChatLock.setLocked(chatId, locked);
+
+  Future<bool> authenticateForChatLock() {
+    final reason = language == 'ps'
+        ? 'د قلف شوو خبرو د خلاصولو لپاره هویت تایید کړئ'
+        : 'Authenticate to open your locked chats';
+    return deviceSecurity.authenticate(localizedReason: reason);
+  }
+
   String get userId => demoMode ? 'demo-user' : (user?.id ?? '');
 
   Future<void> restore() async {
@@ -985,7 +999,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int tab = 0;
-  bool searching = false;
+  final search = TextEditingController();
   String query = '';
   late final ChatService chats;
 
@@ -996,34 +1010,223 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _quickCamera() async {
+    if (tab == 0) setState(() => tab = 1);
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+      maxWidth: 1400,
+    );
+    if (image == null) return;
+    try {
+      final url = await widget.state.backend.upload(File(image.path));
+      await chats.createStatus(mediaUrl: url);
+      if (!mounted) return;
+      setState(() => tab = 1);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr(context, 'تازه خپور شو.', 'Update posted.'))),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _menuAction(String value) async {
+    if (value == 'settings') {
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => SettingsScreen(state: widget.state),
+      ));
+    } else if (value == 'group' || value == 'broadcast') {
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => GroupComposerScreen(
+          state: widget.state,
+          service: chats,
+          broadcast: value == 'broadcast',
+        ),
+      ));
+    } else if (value == 'starred') {
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => StarredMessagesScreen(state: widget.state, service: chats),
+      ));
+    } else if (value == 'devices') {
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => const LinkedDevicesScreen(),
+      ));
+    } else if (value == 'logout') {
+      await widget.state.signOut();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final labels = [tr(context, 'چټونه', 'Chats'), tr(context, 'تازه', 'Updates'), tr(context, 'ټولنې', 'Communities'), tr(context, 'زنګونه', 'Calls')];
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final labels = [
+      tr(context, 'چټونه', 'Chats'),
+      tr(context, 'تازه', 'Updates'),
+      tr(context, 'ټولنې', 'Communities'),
+      tr(context, 'زنګونه', 'Calls'),
+    ];
     return Scaffold(
+      backgroundColor: dark ? const Color(0xFF070D0F) : Colors.white,
       appBar: AppBar(
-        title: searching ? TextField(autofocus: true, style: const TextStyle(color: Colors.white),
-          cursorColor: Colors.white, decoration: InputDecoration(hintText: tr(context, 'لټون', 'Search'), hintStyle: const TextStyle(color: Colors.white70), border: InputBorder.none, filled: false),
-          onChanged: (value) => setState(() => query = value)) : Text(labels[tab]),
+        automaticallyImplyLeading: false,
+        titleSpacing: 18,
+        title: const Text(
+          'خبرې',
+          style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, letterSpacing: .1),
+        ),
         actions: [
-          if (searching) IconButton(onPressed: () => setState(() { searching = false; query = ''; }), icon: const Icon(Icons.close))
-          else ...[
-            if (tab == 0) IconButton(onPressed: () => setState(() => searching = true), icon: const Icon(Icons.search)),
-            IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsScreen(state: widget.state))), icon: const Icon(Icons.more_vert)),
-          ],
+          IconButton(
+            tooltip: tr(context, 'کمره', 'Camera'),
+            onPressed: _quickCamera,
+            icon: const Icon(Icons.camera_alt_outlined),
+          ),
+          PopupMenuButton<String>(
+            onSelected: _menuAction,
+            itemBuilder: (context) => [
+              PopupMenuItem(value: 'group', child: Text(tr(context, 'نوې ډله', 'New group'))),
+              PopupMenuItem(value: 'broadcast', child: Text(tr(context, 'نوی بروډکاسټ', 'New broadcast'))),
+              PopupMenuItem(value: 'devices', child: Text(tr(context, 'نښلول شوي وسایل', 'Linked devices'))),
+              PopupMenuItem(value: 'starred', child: Text(tr(context, 'ستوري شوي پیغامونه', 'Starred messages'))),
+              const PopupMenuDivider(),
+              PopupMenuItem(value: 'settings', child: Text(tr(context, 'تنظیمات', 'Settings'))),
+              PopupMenuItem(value: 'logout', child: Text(tr(context, 'له حسابه وتل', 'Log out'))),
+            ],
+          ),
+          const SizedBox(width: 4),
         ],
       ),
-      body: IndexedStack(index: tab, children: [
-        ChatsTab(state: widget.state, service: chats, query: query),
-        UpdatesTab(state: widget.state, service: chats),
-        CommunitiesTab(state: widget.state, service: chats),
-        CallsTab(state: widget.state),
-      ]),
-      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (value) => setState(() { tab = value; searching = false; query = ''; }), destinations: [
-        NavigationDestination(icon: const Icon(Icons.chat_bubble_outline), selectedIcon: const Icon(Icons.chat_bubble), label: labels[0]),
-        NavigationDestination(icon: const Icon(Icons.circle_outlined), selectedIcon: const Icon(Icons.circle), label: labels[1]),
-        NavigationDestination(icon: const Icon(Icons.groups_outlined), selectedIcon: const Icon(Icons.groups), label: labels[2]),
-        NavigationDestination(icon: const Icon(Icons.call_outlined), selectedIcon: const Icon(Icons.call), label: labels[3]),
-      ]),
-      floatingActionButton: tab == 0 ? FloatingActionButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewChatScreen(state: widget.state, service: chats))), child: const Icon(Icons.add_comment)) : null,
+      body: Column(
+        children: [
+          if (tab == 0)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 10),
+              child: Container(
+                height: 46,
+                decoration: BoxDecoration(
+                  color: dark ? const Color(0xFF20282B) : const Color(0xFFF0F2F3),
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: TextField(
+                  controller: search,
+                  onChanged: (value) => setState(() => query = value),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: tr(context, 'لټون...', 'Search...'),
+                    prefixIcon: const Icon(Icons.search_rounded, size: 22),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () {
+                              search.clear();
+                              setState(() => query = '');
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                    filled: false,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: tab,
+              children: [
+                ChatsTab(state: widget.state, service: chats, query: query),
+                UpdatesTab(state: widget.state, service: chats),
+                CommunitiesTab(state: widget.state, service: chats),
+                CallsTab(state: widget.state),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          height: 68,
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 7, vertical: 5),
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF071012) : Colors.white,
+            border: Border(top: BorderSide(color: dark ? Colors.white10 : Colors.black12)),
+          ),
+          child: Row(
+            children: List.generate(4, (index) {
+              final icons = [
+                (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
+                (Icons.circle_outlined, Icons.circle),
+                (Icons.groups_2_outlined, Icons.groups_2_rounded),
+                (Icons.call_outlined, Icons.call_rounded),
+              ];
+              final selected = tab == index;
+              return Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => setState(() => tab = index),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 64,
+                        height: 31,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? (dark ? const Color(0xFF123D32) : const Color(0xFFD8F5E9))
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: Icon(
+                          selected ? icons[index].$2 : icons[index].$1,
+                          size: 21,
+                          color: selected
+                              ? (dark ? waBright : waGreen)
+                              : (dark ? Colors.white70 : Colors.black54),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        labels[index],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected
+                              ? (dark ? waBright : waGreen)
+                              : (dark ? Colors.white70 : Colors.black54),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+      floatingActionButton: tab == 0
+          ? FloatingActionButton(
+              backgroundColor: waBright,
+              foregroundColor: const Color(0xFF07110E),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => NewChatScreen(state: widget.state, service: chats),
+                ),
+              ),
+              child: const Icon(Icons.add_comment_rounded),
+            )
+          : null,
     );
   }
 }
@@ -1040,12 +1243,43 @@ class ChatsTab extends StatefulWidget {
 class _ChatsTabState extends State<ChatsTab> {
   String filter = 'all';
   late Future<List<Map<String, dynamic>>> future;
+  Set<String> lockedIds = <String>{};
+  bool lockedIdsLoading = true;
+
   @override
-  void initState() { super.initState(); future = widget.service.listChats(); }
-  void reload() => setState(() => future = widget.service.listChats());
+  void initState() {
+    super.initState();
+    future = widget.service.listChats();
+    _loadLockedIds();
+  }
+
+  Future<void> _loadLockedIds() async {
+    try {
+      final ids = await widget.state.getLockedChatIds();
+      if (!mounted) return;
+      setState(() {
+        lockedIds = ids;
+        lockedIdsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => lockedIdsLoading = false);
+      _notice('${tr(context, 'د قلف شوو چټونو لوستل ناکام شول: ', 'Could not read locked chats: ')}$error');
+    }
+  }
+
+  void reload() {
+    setState(() => future = widget.service.listChats());
+    _loadLockedIds();
+  }
 
   Future<void> _open(Map<String, dynamic> chat) async {
-    try { await widget.service.markRead(chat['id'].toString()); } catch (_) {}
+    final id = chat['id'].toString();
+    if (lockedIds.contains(id)) {
+      final authenticated = await widget.state.authenticateForChatLock();
+      if (!authenticated || !mounted) return;
+    }
+    try { await widget.service.markRead(id); } catch (_) {}
     if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(state: widget.state, chat: chat)));
     reload();
@@ -1057,6 +1291,7 @@ class _ChatsTabState extends State<ChatsTab> {
       _sheetAction(context, Icons.archive, tr(context, 'ارشیف ته لېږل / ایستل', 'Archive / unarchive'), 'archive'),
       _sheetAction(context, Icons.volume_off, tr(context, 'خبرتیاوې غلې / فعالول', 'Mute / unmute'), 'mute'),
       _sheetAction(context, Icons.mark_chat_unread, tr(context, 'نالوستی / لوستل شوی', 'Toggle unread'), 'unread'),
+      _sheetAction(context, Icons.lock_outline, tr(context, 'چټ قلف کول', 'Lock chat'), 'lock'),
       _sheetAction(context, Icons.delete_outline, tr(context, 'چټ ړنګول', 'Delete chat'), 'delete'),
     ])));
     if (action == null) return;
@@ -1065,6 +1300,18 @@ class _ChatsTabState extends State<ChatsTab> {
       if (action == 'pin') await widget.service.updateMembership(id, 'is_pinned', chat['is_pinned'] != true);
       if (action == 'archive') await widget.service.updateMembership(id, 'is_archived', chat['is_archived'] != true);
       if (action == 'mute') await widget.service.updateMembership(id, 'is_muted', chat['is_muted'] != true);
+      if (action == 'lock') {
+        final authenticated = await widget.state.deviceSecurity.authenticate(
+          localizedReason: tr(
+            context,
+            'د دې چټ د قلفولو لپاره هویت تایید کړئ',
+            'Authenticate to lock this chat',
+          ),
+        );
+        if (!authenticated) return;
+        await widget.state.setChatLocked(id, true);
+        await _loadLockedIds();
+      }
       if (action == 'delete') await widget.service.removeChatForMe(id);
       if (action == 'unread') {
         final next = (chat['unread'] as int? ?? 0) > 0 ? 0 : 1;
@@ -1083,7 +1330,11 @@ class _ChatsTabState extends State<ChatsTab> {
       if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) return const Center(child: CircularProgressIndicator());
       if (snapshot.hasError) return _ErrorView(message: snapshot.error.toString(), onRetry: reload);
       final rows = snapshot.data ?? [];
+      if (lockedIdsLoading) return const Center(child: CircularProgressIndicator());
+      final archivedRows = rows.where((chat) =>
+          chat['is_archived'] == true && !lockedIds.contains(chat['id'].toString())).toList();
       final visible = rows.where((chat) {
+        if (lockedIds.contains(chat['id'].toString())) return false;
         final archived = chat['is_archived'] == true;
         final isGroup = chat['is_group'] == true;
         final unread = (chat['unread'] as int? ?? 0) > 0 || (widget.state.preferences.getInt('unread_${chat['id']}') ?? 0) > 0;
@@ -1104,8 +1355,30 @@ class _ChatsTabState extends State<ChatsTab> {
           _Chip(label: tr(context, 'نالوستي', 'Unread'), value: 'unread', selected: filter, onTap: _setFilter),
           _Chip(label: tr(context, 'غوره', 'Favorites'), value: 'favorites', selected: filter, onTap: _setFilter),
           _Chip(label: tr(context, 'ډلې', 'Groups'), value: 'groups', selected: filter, onTap: _setFilter),
-          _Chip(label: tr(context, 'ارشیف', 'Archived'), value: 'archived', selected: filter, onTap: _setFilter),
         ])),
+        if (filter == 'all' && lockedIds.isNotEmpty)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.lock_outline, color: waBright),
+            title: Text(tr(context, 'قلف شوي چټونه', 'Locked chats')),
+            subtitle: Text('${lockedIds.length}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.push(context, MaterialPageRoute(
+                builder: (_) => LockedChatsScreen(state: widget.state, service: widget.service),
+              ));
+              reload();
+            },
+          ),
+        if (filter == 'all' && archivedRows.isNotEmpty)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.archive_outlined),
+            title: Text(tr(context, 'ارشیف شوي چټونه', 'Archived chats')),
+            subtitle: Text('${archivedRows.length}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _setFilter('archived'),
+          ),
         Expanded(child: RefreshIndicator(onRefresh: () async => reload(), child: visible.isEmpty
           ? ListView(children: [const SizedBox(height: 110), const Icon(Icons.chat_bubble_outline, size: 48), const SizedBox(height: 12), Center(child: Text(tr(context, 'دلته لا کوم چټ نشته.', 'No chats here yet.')))])
           : ListView.separated(itemCount: visible.length, separatorBuilder: (_, __) => const Divider(height: 1, indent: 76), itemBuilder: (context, index) {
@@ -1135,10 +1408,40 @@ class _Chip extends StatelessWidget {
   final String label, value, selected;
   final ValueChanged<String> onTap;
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsetsDirectional.only(end: 7), child: ChoiceChip(
-    label: Text(label), selected: selected == value, onSelected: (_) => onTap(value), showCheckmark: false, side: BorderSide.none,
-    selectedColor: Theme.of(context).brightness == Brightness.dark ? darkOutgoing : lightOutgoing,
-  ));
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final active = selected == value;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 7),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: () => onTap(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
+          decoration: BoxDecoration(
+            color: active
+                ? (dark ? const Color(0xFF143D32) : const Color(0xFFD9F5E9))
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: active
+                  ? (dark ? const Color(0xFF236E57) : const Color(0xFF8BCBB1))
+                  : (dark ? Colors.white24 : Colors.black26),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: active ? (dark ? waBright : waGreen) : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Avatar extends StatelessWidget {
@@ -1325,6 +1628,96 @@ class _GroupComposerScreenState extends State<GroupComposerScreen> {
       SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: SizedBox(width: double.infinity,
         child: FilledButton(onPressed: _create, child: Text(widget.broadcast ? tr(context, 'استول', 'Send') : tr(context, 'جوړول', 'Create')))))),
     ]),
+  );
+}
+
+class LockedChatsScreen extends StatefulWidget {
+  const LockedChatsScreen({super.key, required this.state, required this.service});
+  final AppState state;
+  final ChatService service;
+
+  @override
+  State<LockedChatsScreen> createState() => _LockedChatsScreenState();
+}
+
+class _LockedChatsScreenState extends State<LockedChatsScreen> {
+  bool loading = true;
+  List<Map<String, dynamic>> lockedChats = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final ok = await widget.state.authenticateForChatLock();
+    if (!ok || !mounted) {
+      if (mounted) setState(() => loading = false);
+      return;
+    }
+    try {
+      final ids = await widget.state.getLockedChatIds();
+      final chats = await widget.service.listChats();
+      if (!mounted) return;
+      setState(() {
+        lockedChats = chats.where((chat) => ids.contains(chat['id'].toString())).toList();
+        loading = false;
+      });
+    } catch (error) {
+      if (mounted) setState(() => loading = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _unlock(Map<String, dynamic> chat) async {
+    final ok = await widget.state.authenticateForChatLock();
+    if (!ok) return;
+    await widget.state.setChatLocked(chat['id'].toString(), false);
+    if (!mounted) return;
+    setState(() => lockedChats.removeWhere((row) => row['id'] == chat['id']));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(tr(context, 'چټ له قلف څخه ووت.', 'Chat unlocked.'))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr(context, 'قلف شوي چټونه', 'Locked chats'))),
+    body: loading
+        ? const Center(child: CircularProgressIndicator())
+        : lockedChats.isEmpty
+            ? Center(child: Text(tr(context, 'قلف شوي چټونه نشته.', 'No locked chats.')))
+            : ListView.separated(
+                itemCount: lockedChats.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, indent: 78),
+                itemBuilder: (context, index) {
+                  final chat = lockedChats[index];
+                  return ListTile(
+                    leading: _Avatar(
+                      name: (chat['name'] ?? '?').toString(),
+                      url: chat['avatar_url']?.toString(),
+                    ),
+                    title: Text((chat['name'] ?? '').toString()),
+                    subtitle: Text(tr(context, 'د خلاصولو لپاره ټچ وکړئ', 'Tap to open securely')),
+                    trailing: IconButton(
+                      tooltip: tr(context, 'قلف لرې کول', 'Unlock chat'),
+                      icon: const Icon(Icons.lock_open),
+                      onPressed: () => _unlock(chat),
+                    ),
+                    onTap: () async {
+                      final ok = await widget.state.authenticateForChatLock();
+                      if (!ok || !mounted) return;
+                      await Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => ChatScreen(state: widget.state, chat: chat),
+                      ));
+                    },
+                    onLongPress: () => _unlock(chat),
+                  );
+                },
+              ),
   );
 }
 
