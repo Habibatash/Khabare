@@ -489,12 +489,22 @@ class _OtpScreenState extends State<OtpScreen> {
   Future<void> _verify() async {
     final token = otp.text.trim();
     final validLength = token.length == 6 || token.length == 8;
-    final numericOnly = RegExp(r'^\\d+
+    final numericOnly = token.codeUnits.every((digit) => digit >= 48 && digit <= 57);
+    if (!validLength || !numericOnly) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(context, 'بشپړ ۶ یا ۸ عددي کوډ ولیکئ.', 'Enter the complete 6- or 8-digit code.'),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => busy = true);
     try {
       final response = await widget.state.client!.auth.verifyOTP(
         email: widget.email,
-        token: otp.text.trim(),
+        token: token,
         type: OtpType.email,
       );
       widget.state.user = response.user;
