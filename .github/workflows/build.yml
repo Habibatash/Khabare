@@ -1,0 +1,109 @@
+name: Khabare Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform when missing
+        shell: bash
+        run: |
+          if [ ! -d android ]; then
+            mkdir -p /tmp/khabare-preserve
+            cp -a lib pubspec.yaml /tmp/khabare-preserve/
+            flutter create --platforms=android --org com.khabare --project-name khabare --no-pub .
+            rm -rf lib
+            cp -a /tmp/khabare-preserve/lib .
+            cp /tmp/khabare-preserve/pubspec.yaml pubspec.yaml
+          fi
+
+      - name: Configure Android application ID, label and permissions
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          for path in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")):
+              if path.exists():
+                  text = path.read_text()
+                  text = re.sub(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.khabare.app"', text)
+                  text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.khabare.app"', text)
+                  text = re.sub(r'namespace\s+"[^"]+"', 'namespace "com.khabare.app"', text)
+                  text = re.sub(r'applicationId\s+"[^"]+"', 'applicationId "com.khabare.app"', text)
+                  path.write_text(text)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          text = re.sub(r'android:label="[^"]+"', 'android:label="خبرې"', text, count=1)
+          for permission in (
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.READ_MEDIA_IMAGES",
+          ):
+              if permission not in text:
+                  pos = text.find(">", text.find("<manifest")) + 1
+                  text = text[:pos] + f'\n    <uses-permission android:name="{permission}" />' + text[pos:]
+          manifest.write_text(text)
+
+          target = Path("android/app/src/main/kotlin/com/khabare/app")
+          target.mkdir(parents=True, exist_ok=True)
+          for root in (Path("android/app/src/main/kotlin"), Path("android/app/src/main/java")):
+              if root.exists():
+                  for activity in list(root.rglob("MainActivity.kt")):
+                      source = activity.read_text()
+                      source = re.sub(r"^package\s+[^\n]+", "package com.khabare.app", source, count=1, flags=re.M)
+                      destination = target / "MainActivity.kt"
+                      destination.write_text(source)
+                      if activity != destination:
+                          activity.unlink()
+                      break
+          PY
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Generate Android launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Analyze Flutter source
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
