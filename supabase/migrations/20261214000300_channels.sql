@@ -62,14 +62,12 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
-  select exists (
-    select 1
-    from public.channel_members cm
-    where cm.channel_id = p_channel_id
-      and cm.user_id = p_user_id
-  );
-$;
+as 'select exists (
+  select 1
+  from public.channel_members cm
+  where cm.channel_id = p_channel_id
+    and cm.user_id = p_user_id
+)';
 
 create or replace function private.is_channel_owner(
   p_channel_id uuid,
@@ -80,14 +78,12 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
-  select exists (
-    select 1
-    from public.channels c
-    where c.id = p_channel_id
-      and c.owner_id = p_user_id
-  );
-$;
+as 'select exists (
+  select 1
+  from public.channels c
+  where c.id = p_channel_id
+    and c.owner_id = p_user_id
+)';
 
 revoke all on function private.is_channel_member(uuid, uuid) from public, anon;
 revoke all on function private.is_channel_owner(uuid, uuid) from public, anon;
