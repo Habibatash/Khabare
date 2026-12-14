@@ -13,6 +13,9 @@ The first security baseline has already been applied. This setup adds the Phase 
 5. In a second New Query, run migration 20261214000300_channels.sql:
    https://github.com/Habibatash/Khabare/blob/main/supabase/migrations/20261214000300_channels.sql
 6. Wait for the success message.
+7. In a third New Query, run migration 20261214000400_contact_discovery.sql:
+   https://github.com/Habibatash/Khabare/blob/main/supabase/migrations/20261214000400_contact_discovery.sql
+8. Wait for the success message.
 
 ## What migration 002 adds
 
@@ -49,11 +52,22 @@ Run:
         'user_privacy_settings',
         'channels',
         'channel_members',
-        'channel_posts'
+        'channel_posts',
+        'contact_sync_rate_limits'
       )
     order by c.relname;
 
-All seven rows must show true.
+All seven public tables must show true. The contact lookup rate-limit table is in the private schema and is not exposed through the Data API.
+
+## What migration 004 adds
+
+- A `match_contacts(text[])` RPC that accepts at most 200 phone numbers per batch.
+- A per-account limit of 10 lookup batches per minute.
+- Exact normalized-number matching against registered profiles.
+- Blocked users are excluded from contact-match results.
+- The RPC does not store submitted contact numbers or contact names in a permanent address-book table. The client keeps names on the phone and sends only phone numbers after the user explicitly consents.
+
+The mobile app asks the user before it reads contacts. Contact names and emails are not sent. Phone numbers are transmitted to Supabase for matching, so the permission dialog discloses this.
 
 ## Test with two non-production accounts
 
