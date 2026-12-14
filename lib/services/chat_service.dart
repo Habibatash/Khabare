@@ -179,17 +179,31 @@ class ChatService {
       }
       return;
     }
-    await backend.client!.from('messages').insert({
-      'chat_id': chatId,
-      'sender_id': userId,
-      'content': content,
-      'media_url': mediaUrl,
-      'media_type': mediaType,
-      'reply_to_id': replyToId,
-      'status': 'sent',
-      'is_starred': false,
-      'is_deleted': false,
-    });
+    final inserted = await backend.client!
+        .from('messages')
+        .insert({
+          'chat_id': chatId,
+          'sender_id': userId,
+          'content': content,
+          'media_url': mediaUrl,
+          'media_type': mediaType,
+          'reply_to_id': replyToId,
+          'status': 'sent',
+          'is_starred': false,
+          'is_deleted': false,
+        })
+        .select('id')
+        .single();
+
+    // Push delivery is best-effort and must never undo a successfully sent message.
+    try {
+      await backend.client!.functions.invoke(
+        'send-message-push',
+        body: {'message_id': inserted['id'].toString()},
+      );
+    } catch (_) {
+      // Realtime remains available; push needs the optional Edge Function and FCM secrets.
+    }
   }
 
   Future<void> markRead(String chatId) async {
