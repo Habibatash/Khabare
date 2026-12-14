@@ -125,13 +125,13 @@ for insert to authenticated with check (
 
 create or replace function private.is_user_blocked_between(p_user_id uuid, p_other_user_id uuid)
 returns boolean language sql stable security definer set search_path = ''
-as $
+as $$
   select exists (
     select 1 from public.user_blocks b
     where (b.blocker_id = p_user_id and b.blocked_id = p_other_user_id)
        or (b.blocker_id = p_other_user_id and b.blocked_id = p_user_id)
   );
-$;
+$$;
 revoke all on function private.is_user_blocked_between(uuid, uuid) from public, anon;
 grant execute on function private.is_user_blocked_between(uuid, uuid) to authenticated;
 
