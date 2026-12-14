@@ -103,13 +103,15 @@ class ChatService {
       try {
         final latest = await backend.client!
             .from('messages')
-            .select('content,media_type,created_at')
+            .select('content,media_type,created_at,status,sender_id')
             .eq('chat_id', chat['id'])
             .order('created_at', ascending: false)
             .limit(1);
         if (latest.isNotEmpty) {
           chat['last_preview'] = latest.first['content'] ?? latest.first['media_type'] ?? '';
           chat['last_time'] = latest.first['created_at'];
+          chat['last_status'] = latest.first['status'];
+          chat['last_sender_id'] = latest.first['sender_id'];
         }
       } catch (_) {
         chat['last_preview'] = '';
