@@ -260,7 +260,7 @@ class KhabareApp extends StatelessWidget {
       ),
       scaffoldBackgroundColor: dark ? darkBg : Colors.white,
       appBarTheme: AppBarTheme(
-        backgroundColor: dark ? darkSurface : waGreen,
+        backgroundColor: dark ? const Color(0xFF070D0F) : waGreen,
         foregroundColor: Colors.white,
         elevation: 0,
         titleTextStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: Colors.white),
@@ -1388,7 +1388,30 @@ class _ChatsTabState extends State<ChatsTab> {
                 onTap: () => _open(chat), onLongPress: () => _menu(chat),
                 leading: _Avatar(name: (chat['name'] ?? '?').toString(), url: chat['avatar_url']?.toString()),
                 title: Row(children: [Expanded(child: Text((chat['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))), if (chat['is_pinned'] == true) const Icon(Icons.push_pin, size: 15)]),
-                subtitle: Text((chat['last_preview'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Row(
+                  children: [
+                    if (chat['last_sender_id']?.toString() == widget.state.userId &&
+                        chat['last_status'] != null) ...[
+                      Icon(
+                        Icons.done_all_rounded,
+                        size: 15,
+                        color: chat['last_status'] == 'read'
+                            ? const Color(0xFF53BDEB)
+                            : (Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white54
+                                : Colors.black45),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Text(
+                        (chat['last_preview'] ?? '').toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
                 trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(_time(chat['last_time']), style: const TextStyle(fontSize: 11)), const SizedBox(height: 4),
                   if (unread > 0) CircleAvatar(radius: 10, backgroundColor: waBright, child: Text('$unread', style: const TextStyle(fontSize: 11, color: Colors.white)))
@@ -1963,24 +1986,6 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close, color: Colors.white),
                     ),
-                  ],
-                ),
-              ),
-              Positioned(
-                bottom: 22,
-                left: 18,
-                right: 18,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        tr(context, 'دې تازه ته ځواب ورکړئ…', 'Reply to this update…'),
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                    ),
-                    const Icon(Icons.favorite_border, color: Colors.white),
-                    const SizedBox(width: 18),
-                    const Icon(Icons.send_outlined, color: Colors.white),
                   ],
                 ),
               ),
