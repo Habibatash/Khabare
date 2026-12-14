@@ -314,6 +314,7 @@ class PhoneEntryScreen extends StatefulWidget {
 
 class _PhoneEntryScreenState extends State<PhoneEntryScreen> {
   final number = TextEditingController();
+  final email = TextEditingController();
   String prefix = '+93';
   bool busy = false;
   static const countryCodes = <String, String>{
@@ -322,27 +323,50 @@ class _PhoneEntryScreenState extends State<PhoneEntryScreen> {
     '🇬🇧 United Kingdom +44': '+44', '🇺🇸 United States +1': '+1',
   };
 
-  void _message(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  void _message(String value) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
 
   Future<void> _send() async {
     final digits = number.text.replaceAll(RegExp(r'\D'), '');
+    final address = email.text.trim().toLowerCase();
     if (digits.length < 7 || digits.length > 12) {
-      _message(tr(context, 'شمېره له ۷ تر ۱۲ رقمونو پورې ولیکئ.', 'Enter 7 to 12 digits.'));
+      _message(tr(context, 'د موبایل سمه شمېره ولیکئ.', 'Enter a valid phone number.'));
+      return;
+    }
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(address)) {
+      _message(tr(context, 'سم ایمیل ادرس ولیکئ.', 'Enter a valid email address.'));
       return;
     }
     if (widget.state.client == null) {
-      _message(tr(context, 'له Supabase سره اړیکه نشته؛ د ازموینې حالت وکاروئ.', 'Supabase is unavailable. Use demo mode.'));
+      _message(tr(context, 'له Supabase سره اړیکه نشته؛ انټرنېټ وګورئ.', 'Supabase is unavailable. Check your connection.'));
       return;
     }
+
     setState(() => busy = true);
     final phone = '$prefix$digits';
     try {
-      await widget.state.client!.auth.signInWithOtp(phone: phone);
+      await widget.state.client!.auth.signInWithOtp(
+        email: address,
+        shouldCreateUser: true,
+        data: {'phone': phone},
+      );
       widget.state.pendingPhone = phone;
       if (!mounted) return;
-      Navigator.push(context, MaterialPageRoute(builder: (_) => OtpScreen(state: widget.state, phone: phone)));
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OtpScreen(
+            state: widget.state,
+            email: address,
+            phone: phone,
+          ),
+        ),
+      );
     } on AuthException catch (error) {
-      _message('${tr(context, 'د SMS تایید ناکام شو: ', 'SMS verification failed: ')}${error.message}');
+      _message(
+        tr(context, 'د ایمیل کوډ ونه لېږل شو: ', 'Could not send email code: ') +
+            error.message,
+      );
     } catch (error) {
       _message(error.toString());
     } finally {
@@ -351,41 +375,103 @@ class _PhoneEntryScreenState extends State<PhoneEntryScreen> {
   }
 
   @override
-  void dispose() { number.dispose(); super.dispose(); }
+  void dispose() {
+    number.dispose();
+    email.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(tr(context, 'د موبایل شمېره', 'Phone number'))),
+    appBar: AppBar(title: Text(tr(context, 'ثبت نام یا ننوتل', 'Sign up or log in'))),
     body: Padding(
       padding: const EdgeInsets.all(22),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SizedBox(height: 20),
-        Text(tr(context, 'خپله د موبایل شمېره ولیکئ', 'Enter your phone number'), textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        Text(tr(context, 'موږ به د تایید لپاره یو SMS درولېږو.', 'We will send an SMS to verify your number.'), textAlign: TextAlign.center),
-        const SizedBox(height: 26),
+        const SizedBox(height: 14),
+        Text(
+          tr(context, 'د موبایل شمېره او ایمیل ولیکئ', 'Enter your phone number and email'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          tr(
+            context,
+            'د تایید کوډ به ستاسې ایمیل ته واستول شي؛ SMS ته اړتیا نشته.',
+            'A verification code will be sent to your email. No SMS is required.',
+          ),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 24),
         DropdownButtonFormField<String>(
           initialValue: prefix,
           decoration: InputDecoration(labelText: tr(context, 'د هېواد کوډ', 'Country code')),
-          items: countryCodes.entries.map((entry) => DropdownMenuItem(value: entry.value, child: Text(entry.key))).toList(),
+          items: countryCodes.entries
+              .map((entry) => DropdownMenuItem(value: entry.value, child: Text(entry.key)))
+              .toList(),
           onChanged: (value) => setState(() => prefix = value ?? '+93'),
         ),
-        const SizedBox(height: 14),
-        TextField(controller: number, keyboardType: TextInputType.phone, textDirection: TextDirection.ltr,
-          decoration: InputDecoration(labelText: tr(context, 'د موبایل شمېره', 'Phone number'), hintText: '700 123 456', prefixText: '$prefix  ')),
+        const SizedBox(height: 12),
+        TextField(
+          controller: number,
+          keyboardType: TextInputType.phone,
+          textDirection: TextDirection.ltr,
+          decoration: InputDecoration(
+            labelText: tr(context, 'د موبایل شمېره', 'Phone number'),
+            hintText: '700 123 456',
+            prefixText: '$prefix  ',
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          textDirection: TextDirection.ltr,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: tr(context, 'ایمیل ادرس', 'Email address'),
+            hintText: 'name@example.com',
+            prefixIcon: const Icon(Icons.email_outlined),
+          ),
+        ),
         const Spacer(),
-        SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : _send,
-          child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Text(tr(context, 'بل', 'Next')))),
-        TextButton(onPressed: widget.state.enterDemo, child: Text(tr(context, 'د SMS پرته د ازموینې حالت', 'Use demo mode without SMS'))),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: busy ? null : _send,
+            child: busy
+                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : Text(tr(context, 'د ایمیل کوډ ترلاسه کول', 'Send email code')),
+          ),
+        ),
+        TextButton(
+          onPressed: widget.state.enterDemo,
+          child: Text(tr(context, 'د ازموینې حالت', 'Use demo mode')),
+        ),
+        Text(
+          tr(
+            context,
+            'یادونه: د ایمیل تایید حساب ثابتوي؛ د موبایل د مالکیت SMS تایید نه کوي.',
+            'Note: Email verification does not prove ownership of the phone number.',
+          ),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
       ]),
     ),
   );
 }
 
 class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key, required this.state, required this.phone});
+  const OtpScreen({
+    super.key,
+    required this.state,
+    required this.email,
+    required this.phone,
+  });
   final AppState state;
+  final String email;
   final String phone;
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -397,19 +483,52 @@ class _OtpScreenState extends State<OtpScreen> {
 
   Future<void> _verify() async {
     if (otp.text.trim().length != 6) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, '۶ عددي کوډ ولیکئ.', 'Enter the 6-digit code.'))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr(context, '۶ عددي کوډ ولیکئ.', 'Enter the 6-digit code.'))),
+      );
       return;
     }
     setState(() => busy = true);
     try {
-      final response = await widget.state.client!.auth.verifyOTP(phone: widget.phone, token: otp.text.trim(), type: OtpType.sms);
+      final response = await widget.state.client!.auth.verifyOTP(
+        email: widget.email,
+        token: otp.text.trim(),
+        type: OtpType.email,
+      );
       widget.state.user = response.user;
+      widget.state.pendingPhone = widget.phone;
+
+      final currentUser = response.user;
+      if (currentUser == null) {
+        throw StateError('Verification succeeded but no user session was returned.');
+      }
+
+      final existingProfile = await widget.state.client!
+          .from('profiles')
+          .select('phone')
+          .eq('id', currentUser.id)
+          .maybeSingle();
+
+      if (existingProfile != null &&
+          (existingProfile['phone'] ?? '').toString() != widget.phone) {
+        await widget.state.client!.auth.signOut();
+        widget.state.user = null;
+        throw StateError(
+          'This email is already registered with a different phone number.',
+        );
+      }
+
       await widget.state.restore();
       if (!mounted) return;
       if (widget.state.profileReady) {
         Navigator.popUntil(context, (route) => route.isFirst);
       } else {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ProfileSetupScreen(state: widget.state)));
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProfileSetupScreen(state: widget.state),
+          ),
+        );
       }
     } on AuthException catch (error) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
@@ -421,21 +540,45 @@ class _OtpScreenState extends State<OtpScreen> {
   }
 
   @override
-  void dispose() { otp.dispose(); super.dispose(); }
+  void dispose() {
+    otp.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(tr(context, 'د شمېره تایید', 'Verify your number'))),
-    body: Padding(padding: const EdgeInsets.all(24), child: Column(children: [
-      const SizedBox(height: 26), Text(widget.phone, textDirection: TextDirection.ltr), const SizedBox(height: 20),
-      Text(tr(context, 'د SMS شپږ عددي کوډ ولیکئ', 'Enter the six-digit SMS code')),
-      const SizedBox(height: 16),
-      TextField(controller: otp, maxLength: 6, autofocus: true, keyboardType: TextInputType.number,
-        textAlign: TextAlign.center, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: '000000')),
-      const SizedBox(height: 18),
-      SizedBox(width: double.infinity, child: FilledButton(onPressed: busy ? null : _verify,
-        child: busy ? const CircularProgressIndicator() : Text(tr(context, 'تایید', 'Verify')))),
-    ])),
+    appBar: AppBar(title: Text(tr(context, 'د ایمیل کوډ تایید', 'Verify email code'))),
+    body: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(children: [
+        const SizedBox(height: 26),
+        Text(widget.email, textDirection: TextDirection.ltr),
+        const SizedBox(height: 8),
+        Text(widget.phone, textDirection: TextDirection.ltr),
+        const SizedBox(height: 20),
+        Text(tr(context, 'د ایمیل شپږ عددي کوډ ولیکئ', 'Enter the six-digit email code')),
+        const SizedBox(height: 16),
+        TextField(
+          controller: otp,
+          maxLength: 6,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: '000000'),
+        ),
+        const SizedBox(height: 18),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: busy ? null : _verify,
+            child: busy
+                ? const CircularProgressIndicator()
+                : Text(tr(context, 'تایید او دوام', 'Verify and continue')),
+          ),
+        ),
+      ]),
+    ),
   );
 }
 
