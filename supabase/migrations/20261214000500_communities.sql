@@ -38,6 +38,12 @@ create table if not exists public.community_groups (
 create index if not exists community_groups_chat_idx
   on public.community_groups(chat_id);
 
+-- chat_members must uniquely identify one user's membership in a chat.
+-- If older data contains duplicates, this index intentionally fails rather
+-- than silently deleting or merging membership records.
+create unique index if not exists chat_members_chat_user_unique_idx
+  on public.chat_members(chat_id, user_id);
+
 alter table public.communities enable row level security;
 alter table public.community_members enable row level security;
 alter table public.community_groups enable row level security;
