@@ -2411,23 +2411,169 @@ class _StarredMessagesScreenState extends State<StarredMessagesScreen> {
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.state});
   final AppState state;
-  void _push(BuildContext context, String key) => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsDetailScreen(state: state, page: key)));
+
+  void _push(BuildContext context, String key) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SettingsDetailScreen(state: state, page: key)),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(tr(context, 'تنظیمات', 'Settings'))), body: ListView(children: [
-    ListTile(leading: _Avatar(name: (state.profile['name'] ?? 'K').toString(), url: state.profile['avatar_url']?.toString(), radius: 29), title: Text((state.profile['name'] ?? 'خبرې').toString()), subtitle: Text((state.profile['about'] ?? 'Available').toString()), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EditProfileScreen(state: state)))),
-    const Divider(),
-    _SettingTile(icon: Icons.person_outline, title: tr(context, 'حساب', 'Account'), subtitle: tr(context, 'امنیت او شمېره', 'Security and number'), onTap: () => _push(context, 'account')),
-    _SettingTile(icon: Icons.lock_outline, title: tr(context, 'محرمیت', 'Privacy'), subtitle: tr(context, 'وروستی ځل لیدل او د لوستلو نښې', 'Last seen and read receipts'), onTap: () => _push(context, 'privacy')),
-    _SettingTile(icon: Icons.face_retouching_natural, title: tr(context, 'اواتار', 'Avatar'), subtitle: tr(context, 'ایموجي او رنګ', 'Emoji and color'), onTap: () => _push(context, 'avatar')),
-    _SettingTile(icon: Icons.wallpaper, title: tr(context, 'والپېپر', 'Wallpaper'), subtitle: tr(context, 'د چټ شالید وټاکئ', 'Choose chat background'), onTap: () => _push(context, 'wallpaper')),
-    _SettingTile(icon: Icons.notifications_none, title: tr(context, 'خبرتیاوې', 'Notifications'), subtitle: tr(context, 'د پیغام غږ او لړزه', 'Message tones and vibration'), onTap: () => _push(context, 'notifications')),
-    _SettingTile(icon: Icons.storage, title: tr(context, 'حافظه او ډیټا', 'Storage and data'), subtitle: tr(context, 'اتومات ډاونلوډ', 'Auto-download'), onTap: () => _push(context, 'storage')),
-    SwitchListTile(secondary: const Icon(Icons.dark_mode_outlined), title: Text(tr(context, 'تیاره بڼه', 'Dark mode')), value: state.darkMode, onChanged: state.setDarkMode),
-    ListTile(leading: const Icon(Icons.language), title: Text(tr(context, 'ژبه', 'Language')), subtitle: Text(state.language == 'ps' ? 'پښتو' : 'English'), onTap: () => state.setLanguage(state.language == 'ps' ? 'en' : 'ps')),
-    _SettingTile(icon: Icons.devices, title: tr(context, 'نښلول شوي وسایل', 'Linked devices'), subtitle: tr(context, 'د وسیلو معلومات', 'Device information'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LinkedDevicesScreen()))),
-    ListTile(leading: const Icon(Icons.star_border), title: Text(tr(context, 'ستوري شوي پیغامونه', 'Starred messages')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => StarredMessagesScreen(state: state, service: ChatService(state.backend, state.userId, demo: state.demoMode))))),
-    ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: Text(tr(context, 'له حسابه وتل', 'Log out'), style: const TextStyle(color: Colors.red)), onTap: () async { await state.signOut(); if (context.mounted) Navigator.popUntil(context, (route) => route.isFirst); }),
-  ]));
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(tr(context, 'تنظیمات', 'Settings')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => EditProfileScreen(state: state)),
+              ),
+              child: Row(
+                children: [
+                  _Avatar(
+                    name: (state.profile['name'] ?? 'K').toString(),
+                    url: state.profile['avatar_url']?.toString(),
+                    radius: 31,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (state.profile['name'] ?? 'خبرې').toString(),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          (state.profile['about'] ?? 'Available').toString(),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                        if ((state.profile['phone'] ?? '').toString().isNotEmpty)
+                          Text(
+                            (state.profile['phone'] ?? '').toString(),
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.qr_code_2_rounded, size: 26),
+                ],
+              ),
+            ),
+          ),
+          Divider(height: 1, color: dark ? Colors.white12 : Colors.black12),
+          _SettingTile(
+            icon: Icons.key_outlined,
+            title: tr(context, 'حساب او امنیت', 'Account and security'),
+            subtitle: tr(context, 'ایمیل، شمېره او د اپ قلف', 'Email, phone and app lock'),
+            onTap: () => _push(context, 'account'),
+          ),
+          _SettingTile(
+            icon: Icons.lock_outline_rounded,
+            title: tr(context, 'محرمیت', 'Privacy'),
+            subtitle: tr(context, 'د لیدلو، انځور او لوستلو اجازه', 'Visibility, profile photo and read receipts'),
+            onTap: () => _push(context, 'privacy'),
+          ),
+          _SettingTile(
+            icon: Icons.chat_bubble_outline_rounded,
+            title: tr(context, 'چټونه', 'Chats'),
+            subtitle: tr(context, 'قلف شوي چټونه او شالید', 'Locked chats and wallpaper'),
+            onTap: () => _push(context, 'chats'),
+          ),
+          _SettingTile(
+            icon: Icons.face_retouching_natural,
+            title: tr(context, 'اواتار', 'Avatar'),
+            subtitle: tr(context, 'ایموجي او رنګ', 'Emoji and color'),
+            onTap: () => _push(context, 'avatar'),
+          ),
+          _SettingTile(
+            icon: Icons.wallpaper_outlined,
+            title: tr(context, 'والپېپر', 'Wallpaper'),
+            subtitle: tr(context, 'د خبرو شالید وټاکئ', 'Choose chat background'),
+            onTap: () => _push(context, 'wallpaper'),
+          ),
+          _SettingTile(
+            icon: Icons.notifications_none_rounded,
+            title: tr(context, 'خبرتیاوې', 'Notifications'),
+            subtitle: tr(context, 'د پیغام غږ او لړزه', 'Message tones and vibration'),
+            onTap: () => _push(context, 'notifications'),
+          ),
+          _SettingTile(
+            icon: Icons.storage_rounded,
+            title: tr(context, 'حافظه او ډیټا', 'Storage and data'),
+            subtitle: tr(context, 'د موقتي فایلونو د حافظې اداره', 'Manage temporary app storage'),
+            onTap: () => _push(context, 'storage'),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.dark_mode_outlined),
+            title: Text(tr(context, 'تیاره بڼه', 'Dark mode')),
+            value: state.darkMode,
+            onChanged: state.setDarkMode,
+          ),
+          ListTile(
+            leading: const Icon(Icons.language_rounded),
+            title: Text(tr(context, 'ژبه', 'Language')),
+            subtitle: Text(state.language == 'ps' ? 'پښتو' : 'English'),
+            onTap: () => state.setLanguage(state.language == 'ps' ? 'en' : 'ps'),
+          ),
+          _SettingTile(
+            icon: Icons.devices_outlined,
+            title: tr(context, 'نښلول شوي وسایل', 'Linked devices'),
+            subtitle: tr(context, 'د دې وسیلې ناسته او د لینک حالت', 'This device session and pairing availability'),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const LinkedDevicesScreen()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.star_border_rounded),
+            title: Text(tr(context, 'ستوري شوي پیغامونه', 'Starred messages')),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => StarredMessagesScreen(
+                  state: state,
+                  service: ChatService(state.backend, state.userId, demo: state.demoMode),
+                ),
+              ),
+            ),
+          ),
+          const Divider(height: 24),
+          ListTile(
+            leading: const Icon(Icons.logout_rounded, color: Colors.red),
+            title: Text(
+              tr(context, 'له حسابه وتل', 'Log out'),
+              style: const TextStyle(color: Colors.red),
+            ),
+            onTap: () async {
+              await state.signOut();
+              if (context.mounted) Navigator.popUntil(context, (route) => route.isFirst);
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Center(
+              child: Text(
+                'خبرې • Khabare',
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SettingTile extends StatelessWidget {
@@ -2446,6 +2592,9 @@ class SettingsDetailScreen extends StatefulWidget {
 
 class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
   bool lastSeen = true, receipts = true, photo = true, tones = true, vibrate = true, wifi = true, mobile = false;
+  bool securityNotifications = true;
+  bool cacheLoading = false;
+  int cacheBytes = 0;
   static const walls = [
     {'id':'default','name':'Default','light':'#EFEAE2','dark':'#0B141A'},
     {'id':'mint','name':'Mint','light':'#DCF5EC','dark':'#0B221C'},
@@ -2459,11 +2608,75 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
     super.initState(); final p = widget.state.preferences;
     lastSeen = p.getBool('privacy_last_seen') ?? true; receipts = p.getBool('privacy_receipts') ?? true; photo = p.getBool('privacy_photo') ?? true;
     tones = p.getBool('notification_tones') ?? true; vibrate = p.getBool('notification_vibrate') ?? true; wifi = p.getBool('data_wifi') ?? true; mobile = p.getBool('data_mobile') ?? false;
+    securityNotifications = p.getBool('security_notifications') ?? true;
+    if (widget.page == 'storage') _measureCache();
+  }
+
+  Future<void> _measureCache() async {
+    if (mounted) setState(() => cacheLoading = true);
+    var total = 0;
+    try {
+      final directory = await getTemporaryDirectory();
+      if (await directory.exists()) {
+        await for (final entity in directory.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            try { total += await entity.length(); } catch (_) {}
+          }
+        }
+      }
+    } finally {
+      if (mounted) setState(() {
+        cacheBytes = total;
+        cacheLoading = false;
+      });
+    }
+  }
+
+  String get _cacheLabel {
+    if (cacheBytes < 1024) return '$cacheBytes B';
+    if (cacheBytes < 1024 * 1024) return '${(cacheBytes / 1024).toStringAsFixed(1)} KB';
+    return '${(cacheBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  Future<void> _clearTemporaryCache() async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(context, 'موقتي فایلونه پاک کړئ؟', 'Clear temporary files?')),
+        content: Text(tr(
+          context,
+          'یوازې د اپ موقتي فایلونه پاکېږي؛ د خبرو پیغامونه او د Cloudinary رسنۍ نه حذف کېږي.',
+          'Only temporary app files are removed. Chats and Cloudinary media are not deleted.',
+        )),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(tr(context, 'لغوه', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(tr(context, 'پاکول', 'Clear'))),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    try {
+      final directory = await getTemporaryDirectory();
+      if (await directory.exists()) {
+        for (final entity in directory.listSync(followLinks: false)) {
+          try { entity.deleteSync(recursive: true); } catch (_) {}
+        }
+      }
+      await _measureCache();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr(context, 'موقتي حافظه پاکه شوه.', 'Temporary cache cleared.'))),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
   }
   String get title {
     switch (widget.page) {
-      case 'account': return tr(context, 'حساب', 'Account');
+      case 'account': return tr(context, 'حساب او امنیت', 'Account and security');
       case 'privacy': return tr(context, 'محرمیت', 'Privacy');
+      case 'chats': return tr(context, 'چټونه', 'Chats');
       case 'avatar': return tr(context, 'اواتار', 'Avatar');
       case 'wallpaper': return tr(context, 'والپېپر', 'Wallpaper');
       case 'notifications': return tr(context, 'خبرتیاوې', 'Notifications');
@@ -2489,7 +2702,21 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(title)), body: ListView(children: [
     if (widget.page == 'account') ...[
-      ListTile(leading: const Icon(Icons.security), title: Text(tr(context, 'د امنیت خبرتیاوې', 'Security notifications')), subtitle: Text(tr(context, 'فعال', 'On'))),
+      ListTile(
+        leading: const Icon(Icons.email_outlined),
+        title: Text(tr(context, 'د حساب ایمیل', 'Account email')),
+        subtitle: Text(widget.state.user?.email ?? tr(context, 'نه دی تایید شوی', 'Not verified')),
+      ),
+      SwitchListTile(
+        secondary: const Icon(Icons.verified_user_outlined),
+        title: Text(tr(context, 'د امنیت خبرتیاوې', 'Security notifications')),
+        subtitle: Text(tr(context, 'د دې وسیلې د امنیتي خبرتیاوو غوره توب', 'Security-alert preference on this device')),
+        value: securityNotifications,
+        onChanged: (value) async {
+          setState(() => securityNotifications = value);
+          await widget.state.preferences.setBool('security_notifications', value);
+        },
+      ),
       SwitchListTile(
         secondary: const Icon(Icons.fingerprint),
         title: Text(tr(context, 'د اپ قفل', 'App lock')),
@@ -2520,6 +2747,26 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
       ),
       ListTile(leading: const Icon(Icons.phone_android), title: Text(tr(context, 'شمېره بدلول', 'Change number')), subtitle: Text((widget.state.profile['phone'] ?? '').toString())),
     ],
+    if (widget.page == 'chats') ...[
+      ListTile(
+        leading: const Icon(Icons.lock_outline, color: waBright),
+        title: Text(tr(context, 'قلف شوي چټونه', 'Locked chats')),
+        subtitle: Text(tr(context, 'د ګوتې نښې یا د موبایل قلف له لارې', 'Protected by biometrics or device lock')),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => LockedChatsScreen(
+            state: widget.state,
+            service: ChatService(widget.state.backend, widget.state.userId, demo: widget.state.demoMode),
+          ),
+        )),
+      ),
+      ListTile(
+        leading: const Icon(Icons.wallpaper_outlined),
+        title: Text(tr(context, 'د چټ شالید', 'Chat wallpaper')),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => SettingsDetailScreen(state: widget.state, page: 'wallpaper'),
+        )),
+      ),
+    ],
     if (widget.page == 'privacy') ...[
       SwitchListTile(value: lastSeen, title: Text(tr(context, 'وروستی ځل لیدل', 'Last seen')), onChanged: (v) { setState(() => lastSeen = v); _save('privacy_last_seen', v); }),
       SwitchListTile(value: photo, title: Text(tr(context, 'د پروفایل انځور', 'Profile photo')), onChanged: (v) { setState(() => photo = v); _save('privacy_photo', v); }),
@@ -2536,9 +2783,32 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
       SwitchListTile(value: vibrate, title: Text(tr(context, 'لړزه', 'Vibrate')), onChanged: (v) { setState(() => vibrate = v); _save('notification_vibrate', v); }),
     ],
     if (widget.page == 'storage') ...[
-      SwitchListTile(value: wifi, title: Text(tr(context, 'پر وای‌فای اتومات ډاونلوډ', 'Auto-download on Wi-Fi')), onChanged: (v) { setState(() => wifi = v); _save('data_wifi', v); }),
-      SwitchListTile(value: mobile, title: Text(tr(context, 'پر موبایل ډیټا اتومات ډاونلوډ', 'Auto-download on mobile data')), onChanged: (v) { setState(() => mobile = v); _save('data_mobile', v); }),
-      ListTile(leading: const Icon(Icons.cleaning_services), title: Text(tr(context, 'د رسنیو حافظه پاکول', 'Clear media cache')), onTap: () async { final dir = await getTemporaryDirectory(); if (await dir.exists()) { for (final entity in dir.listSync()) { try { entity.deleteSync(recursive: true); } catch (_) {} } } if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'د موقتي حافظې پاکول بشپړ شول.', 'Temporary cache cleared.')))); }),
+      ListTile(
+        leading: const Icon(Icons.folder_open_outlined),
+        title: Text(tr(context, 'د موقتي فایلونو حافظه', 'Temporary app storage')),
+        subtitle: Text(cacheLoading ? tr(context, 'اندازه کېږي…', 'Calculating…') : _cacheLabel),
+        trailing: IconButton(
+          tooltip: tr(context, 'تازه کول', 'Refresh'),
+          onPressed: _measureCache,
+          icon: const Icon(Icons.refresh),
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.cleaning_services_outlined),
+        title: Text(tr(context, 'موقتي فایلونه پاکول', 'Clear temporary files')),
+        subtitle: Text(tr(context, 'پیغامونه او Cloudinary رسنۍ نه حذفوي', 'Does not delete chats or Cloudinary media')),
+        onTap: _clearTemporaryCache,
+      ),
+      const Divider(),
+      ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text(tr(context, 'د ډیټا کارونې په اړه', 'About data usage')),
+        subtitle: Text(tr(
+          context,
+          'د انټرنېټ د مصرف بشپړ شمېر لا د سرور له لوري نه محاسبه کېږي.',
+          'Total network usage is not yet measured by the backend.',
+        )),
+      ),
     ],
   ]));
 }
