@@ -98,7 +98,7 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36" || test -d "$SDK_ROOT/platforms/android-36"
 
       - name: Install Flutter packages
         run: flutter pub get
