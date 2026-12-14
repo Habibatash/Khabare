@@ -105,10 +105,11 @@ class AppState extends ChangeNotifier {
       _unlockInProgress = false;
     }
   }
-  Future<Set<String>> getLockedChatIds() => secureChatLock.getLockedChatIds();
+  Future<Set<String>> getLockedChatIds() =>
+      secureChatLock.getLockedChatIds(accountId: userId);
 
   Future<void> setChatLocked(String chatId, bool locked) =>
-      secureChatLock.setLocked(chatId, locked);
+      secureChatLock.setLocked(chatId, locked, accountId: userId);
 
   Future<bool> authenticateForChatLock() {
     final reason = language == 'ps'
