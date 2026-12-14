@@ -67,3 +67,24 @@ Do not test access control using a production account with private conversations
 ## Not in Phase 1
 
 Push notifications, native contacts import, per-user starred-message storage, end-to-end encryption, real voice/video calls, linked-device synchronization and a production-grade report/block moderation system are planned for Phase 2.
+
+
+## Phase 2 database migration
+
+After Phase 1 is successfully applied and verified, back up the database again and apply:
+`supabase/migrations/20261214000200_phase_two_social_security.sql`
+
+1. Open the same Supabase project → SQL Editor → New query.
+2. Copy the entire Phase 2 migration from:
+   https://github.com/Habibatash/Khabare/blob/main/supabase/migrations/20261214000200_phase_two_social_security.sql
+3. Run it once. It adds per-user message receipts, server-side block/report records, privacy preference storage, presence RPCs, and membership-scoped delivery/read functions.
+4. Verify that `message_receipts`, `user_blocks`, `user_reports`, and `user_privacy_settings` exist and have RLS enabled.
+5. Test with two non-production accounts: send a message, open the recipient chat, verify delivery/read receipt rows; block the other account and confirm new direct messages are rejected; submit a test report and confirm it appears only to the reporting account.
+
+The app's online/last-seen updates are best-effort and depend on network connectivity. The privacy preference values are persisted, but field-level enforcement for hiding profile photos/last-seen is not yet complete. Do not treat these preferences as a security boundary.
+
+## Phase 2 implementation status
+
+Implemented in the app/database code: device app lock, per-recipient delivery receipt records, read receipt records, presence updates, real server-backed direct-chat blocking, and server-backed user reports. Existing email OTP, profile, chat, media and group creation remain.
+
+Still requires owner setup or further engineering: Firebase project configuration and FCM credentials for push delivery; native contacts permission and matching; full group-admin/member-management tools; a complete account data export/delete workflow; verified end-to-end encryption; real LiveKit voice/video calls; and cryptographically authenticated linked-device synchronization. These must not be represented as live features until implemented and tested.
