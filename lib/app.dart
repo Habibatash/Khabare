@@ -15,11 +15,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'services/app_backend.dart';
 import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
+import 'services/device_security.dart';
 
 const waGreen = Color(0xFF008069);
 const waBright = Color(0xFF25D366);
-const darkBg = Color(0xFF0B141A);
-const darkSurface = Color(0xFF202C33);
+const darkBg = Color(0xFF070D10);
+const darkSurface = Color(0xFF121B1F);
 const darkOutgoing = Color(0xFF005C4B);
 const lightWall = Color(0xFFEFEAE2);
 const lightOutgoing = Color(0xFFD9FDD3);
@@ -29,13 +30,14 @@ String tr(BuildContext context, String ps, String en) =>
 
 class AppState extends ChangeNotifier {
   AppState(this.backend, this.preferences) {
-    darkMode = preferences.getBool('dark_mode') ?? false;
+    darkMode = preferences.getBool('dark_mode') ?? true;
     language = preferences.getString('language') ?? 'ps';
     wallpaper = preferences.getString('wallpaper') ?? 'default';
   }
 
   final KhabareBackend backend;
   final SharedPreferences preferences;
+  final DeviceSecurityService deviceSecurity = DeviceSecurityService();
   User? user;
   Map<String, dynamic> profile = {};
   bool demoMode = false;
@@ -44,8 +46,62 @@ class AppState extends ChangeNotifier {
   String language = 'ps';
   String wallpaper = 'default';
   String pendingPhone = '';
+  bool appLockEnabled = false;
+  bool appLocked = false;
+  bool _unlockInProgress = false;
 
   SupabaseClient? get client => backend.client;
+
+  Future<void> initializeDeviceSecurity() async {
+    appLockEnabled = preferences.getBool('app_lock_enabled') ?? false;
+    appLocked = appLockEnabled;
+  }
+
+  Future<bool> configureAppLock(bool enabled) async {
+    if (enabled) {
+      final reason = language == 'ps'
+          ? 'د خبرو د اپ د قلف فعالولو لپاره هویت تایید کړئ'
+          : 'Authenticate to enable the Khabare app lock';
+      final authenticated =
+          await deviceSecurity.authenticate(localizedReason: reason);
+      if (!authenticated) return false;
+      appLockEnabled = true;
+      appLocked = false;
+    } else {
+      appLockEnabled = false;
+      appLocked = false;
+    }
+    await preferences.setBool('app_lock_enabled', appLockEnabled);
+    notifyListeners();
+    return true;
+  }
+
+  void lockForBackground() {
+    if (appLockEnabled && !appLocked) {
+      appLocked = true;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> unlockApp() async {
+    if (!appLockEnabled || !appLocked) return true;
+    if (_unlockInProgress) return false;
+    _unlockInProgress = true;
+    try {
+      final reason = language == 'ps'
+          ? 'د خبرو د خلاصولو لپاره د ګوتې نښه، مخ یا د موبایل قلف تایید کړئ'
+          : 'Unlock Khabare with biometrics or your device screen lock';
+      final authenticated =
+          await deviceSecurity.authenticate(localizedReason: reason);
+      if (authenticated) {
+        appLocked = false;
+        notifyListeners();
+      }
+      return authenticated;
+    } finally {
+      _unlockInProgress = false;
+    }
+  }
   String get userId => demoMode ? 'demo-user' : (user?.id ?? '');
 
   Future<void> restore() async {
@@ -217,9 +273,132 @@ class KhabareApp extends StatelessWidget {
           themeMode: state.darkMode ? ThemeMode.dark : ThemeMode.light,
           builder: (context, child) => Directionality(
             textDirection: state.language == 'ps' ? TextDirection.rtl : TextDirection.ltr,
-            child: child ?? const SizedBox.shrink(),
+            child: AppLockGate(
+              state: state,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
           home: RootGate(state: state),
+        ),
+      ),
+    );
+  }
+}
+
+
+class AppLockGate extends StatefulWidget {
+  const AppLockGate({super.key, required this.state, required this.child});
+  final AppState state;
+  final Widget child;
+
+  @override
+  State<AppLockGate> createState() => _AppLockGateState();
+}
+
+class _AppLockGateState extends State<AppLockGate>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.state.appLocked) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(widget.state.unlockApp());
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    if (lifecycleState == AppLifecycleState.paused ||
+        lifecycleState == AppLifecycleState.detached) {
+      widget.state.lockForBackground();
+    } else if (lifecycleState == AppLifecycleState.resumed &&
+        widget.state.appLocked) {
+      unawaited(widget.state.unlockApp());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.state,
+      builder: (context, _) => Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.child,
+          if (widget.state.appLocked)
+            Positioned.fill(
+              child: _AppLockScreen(onUnlock: widget.state.unlockApp),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppLockScreen extends StatelessWidget {
+  const _AppLockScreen({required this.onUnlock});
+  final Future<bool> Function() onUnlock;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: darkBg,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: Image.asset(
+                    'assets/icon/app_icon.png',
+                    width: 104,
+                    height: 104,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const Icon(Icons.fingerprint, color: waBright, size: 54),
+                const SizedBox(height: 18),
+                Text(
+                  tr(context, 'خبرې خوندي دی', 'Khabare is locked'),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  tr(
+                    context,
+                    'د ګوتې نښه، د مخ پېژندنه یا د موبایل د سکرین قلف وکاروئ.',
+                    'Use your fingerprint, face, or device screen lock to continue.',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, height: 1.5),
+                ),
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => unawaited(onUnlock()),
+                    icon: const Icon(Icons.lock_open),
+                    label: Text(tr(context, 'خلاصول', 'Unlock')),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -512,6 +691,76 @@ class OtpScreen extends StatefulWidget {
 class _OtpScreenState extends State<OtpScreen> {
   final otp = TextEditingController();
   bool busy = false;
+  int resendSeconds = 15;
+  Timer? resendTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startResendCountdown();
+  }
+
+  void _startResendCountdown() {
+    resendTimer?.cancel();
+    resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (resendSeconds <= 1) {
+        setState(() => resendSeconds = 0);
+        timer.cancel();
+      } else {
+        setState(() => resendSeconds--);
+      }
+    });
+  }
+
+  Future<void> _resendCode() async {
+    if (busy || resendSeconds > 0) return;
+    setState(() => busy = true);
+    try {
+      await widget.state.client!.auth.resend(
+        type: OtpType.email,
+        email: widget.email,
+      );
+      otp.clear();
+      if (!mounted) return;
+      setState(() => resendSeconds = 15);
+      _startResendCountdown();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(context, 'نوی تایید کوډ ایمیل ته ولېږل شو.', 'A new verification code was sent.'),
+          ),
+        ),
+      );
+    } on AuthException catch (error) {
+      final message = error.message.toLowerCase();
+      final displayMessage =
+          message.contains('rate') || message.contains('after') ||
+                  message.contains('security') || message.contains('too many')
+              ? tr(
+                  context,
+                  'د امنیت لپاره لږ انتظار وکړئ، بیا نوی کوډ وغواړئ.',
+                  'Please wait before requesting another code.',
+                )
+              : error.message;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(displayMessage)),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   Future<void> _verify() async {
     final token = otp.text.trim();
@@ -575,10 +824,17 @@ class _OtpScreenState extends State<OtpScreen> {
       final displayMessage = message.contains('expired') || message.contains('invalid')
           ? tr(
               context,
-              'د تایید کوډ ناسم دی یا وخت یې پای ته رسېدلی. بشپړ کوډ له ایمیل څخه ولیکئ او نوی کوډ وغواړئ.',
-              'The code is invalid or expired. Enter the full code from the email, or request a new code.',
+              'کوډ ناسم یا زوړ دی. که نوی کوډ مو غوښتی وي، د وروستي ایمیل کوډ وکاروئ.',
+              'The code is invalid or expired. If you requested a new code, use only the latest email.',
             )
-          : error.message;
+          : message.contains('rate') || message.contains('after') ||
+                  message.contains('security') || message.contains('too many')
+              ? tr(
+                  context,
+                  'د کوډ د بیا غوښتلو لپاره لږ انتظار وکړئ.',
+                  'Please wait before requesting another code.',
+                )
+              : error.message;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(displayMessage)));
     } catch (error) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
@@ -589,6 +845,7 @@ class _OtpScreenState extends State<OtpScreen> {
 
   @override
   void dispose() {
+    resendTimer?.cancel();
     otp.dispose();
     super.dispose();
   }
@@ -627,6 +884,19 @@ class _OtpScreenState extends State<OtpScreen> {
             child: busy
                 ? const CircularProgressIndicator()
                 : Text(tr(context, 'تایید او دوام', 'Verify and continue')),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: busy || resendSeconds > 0 ? null : _resendCode,
+          child: Text(
+            resendSeconds > 0
+                ? tr(
+                    context,
+                    'کوډ بیا لېږل (${resendSeconds}s)',
+                    'Resend code (${resendSeconds}s)',
+                  )
+                : tr(context, 'نوی کوډ وغواړئ', 'Resend a new code'),
           ),
         ),
       ]),
@@ -1565,7 +1835,34 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
   Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(title)), body: ListView(children: [
     if (widget.page == 'account') ...[
       ListTile(leading: const Icon(Icons.security), title: Text(tr(context, 'د امنیت خبرتیاوې', 'Security notifications')), subtitle: Text(tr(context, 'فعال', 'On'))),
-      ListTile(leading: const Icon(Icons.password), title: Text(tr(context, 'دوه پړاویز تایید', 'Two-step verification')), subtitle: Text(tr(context, 'اختیاري PIN تنظیم کړئ', 'Set an optional PIN')), onTap: _pinDialog),
+      SwitchListTile(
+        secondary: const Icon(Icons.fingerprint),
+        title: Text(tr(context, 'د اپ قفل', 'App lock')),
+        subtitle: Text(
+          tr(
+            context,
+            'د ګوتې نښه، د مخ پېژندنه یا د موبایل د سکرین قلف',
+            'Fingerprint, face recognition, or device screen lock',
+          ),
+        ),
+        value: widget.state.appLockEnabled,
+        onChanged: (enabled) async {
+          final configured = await widget.state.configureAppLock(enabled);
+          if (!configured && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  tr(
+                    context,
+                    'د موبایل خوندي قلف فعال کړئ او بیا هڅه وکړئ.',
+                    'Set up a secure screen lock on your device and try again.',
+                  ),
+                ),
+              ),
+            );
+          }
+        },
+      ),
       ListTile(leading: const Icon(Icons.phone_android), title: Text(tr(context, 'شمېره بدلول', 'Change number')), subtitle: Text((widget.state.profile['phone'] ?? '').toString())),
     ],
     if (widget.page == 'privacy') ...[
@@ -1590,15 +1887,7 @@ class _SettingsDetailScreenState extends State<SettingsDetailScreen> {
     ],
   ]));
 
-  Future<void> _pinDialog() async {
-    final controller = TextEditingController();
-    final value = await showDialog<String>(context: context, builder: (context) => AlertDialog(title: Text(tr(context, 'دوه پړاویز PIN', 'Two-step PIN')),
-      content: TextField(controller: controller, maxLength: 6, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: '••••••')),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr(context, 'لغوه', 'Cancel'))), FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: Text(tr(context, 'خوندي کول', 'Save')))]));
-    if (value != null && value.length >= 4) await widget.state.preferences.setString('account_pin', value);
-    controller.dispose();
-  }
-}
+
 
 class _AvatarEditor extends StatefulWidget {
   const _AvatarEditor({required this.state});
