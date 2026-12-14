@@ -88,9 +88,14 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final savedPhone = current.phone ??
+        (pendingPhone.isNotEmpty
+            ? pendingPhone
+            : (profile['phone'] ?? current.userMetadata?['phone'] ?? ''));
+
     final data = <String, dynamic>{
       'id': current.id,
-      'phone': current.phone ?? pendingPhone,
+      'phone': savedPhone,
       'name': name,
       'about': about,
       'avatar_url': avatarUrl ?? profile['avatar_url'],
