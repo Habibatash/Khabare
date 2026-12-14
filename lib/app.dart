@@ -720,9 +720,10 @@ class _OtpScreenState extends State<OtpScreen> {
     if (busy || resendSeconds > 0) return;
     setState(() => busy = true);
     try {
-      await widget.state.client!.auth.resend(
-        type: OtpType.email,
+      await widget.state.client!.auth.signInWithOtp(
         email: widget.email,
+        shouldCreateUser: true,
+        data: {'phone': widget.phone},
       );
       otp.clear();
       if (!mounted) return;
