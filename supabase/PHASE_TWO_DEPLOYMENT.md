@@ -52,8 +52,7 @@ Run:
         'user_privacy_settings',
         'channels',
         'channel_members',
-        'channel_posts',
-        'contact_sync_rate_limits'
+        'channel_posts'
       )
     order by c.relname;
 
