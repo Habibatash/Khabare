@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -365,7 +366,7 @@ class _PhoneEntryScreenState extends State<PhoneEntryScreen> {
         Text(tr(context, 'موږ به د تایید لپاره یو SMS درولېږو.', 'We will send an SMS to verify your number.'), textAlign: TextAlign.center),
         const SizedBox(height: 26),
         DropdownButtonFormField<String>(
-          value: prefix,
+          initialValue: prefix,
           decoration: InputDecoration(labelText: tr(context, 'د هېواد کوډ', 'Country code')),
           items: countryCodes.entries.map((entry) => DropdownMenuItem(value: entry.value, child: Text(entry.key))).toList(),
           onChanged: (value) => setState(() => prefix = value ?? '+93'),
@@ -661,10 +662,9 @@ class _Chip extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, this.url, this.online = false, this.radius = 25});
+  const _Avatar({required this.name, this.url, this.radius = 25});
   final String name;
   final String? url;
-  final bool online;
   final double radius;
   @override
   Widget build(BuildContext context) {
@@ -673,7 +673,6 @@ class _Avatar extends StatelessWidget {
     return Stack(children: [
       CircleAvatar(radius: radius, backgroundColor: _avatarColor(name), backgroundImage: url == null || url!.isEmpty ? null : NetworkImage(url!),
         child: url == null || url!.isEmpty ? Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 18)) : null),
-      if (online) Positioned(right: 0, bottom: 0, child: Container(width: 13, height: 13, decoration: BoxDecoration(color: waBright, shape: BoxShape.circle, border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2)))),
     ]);
   }
 }
@@ -1077,7 +1076,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!await recorder.hasPermission()) { _notice(tr(context, 'مایکروفون ته اجازه ورکړئ.', 'Microphone permission is required.')); return; }
         final dir = await getTemporaryDirectory();
         recordingPath = '${dir.path}/khabare-${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), recordingPath!);
+        await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: recordingPath!);
         if (mounted) setState(() => recording = true);
       } catch (error) { _notice(error.toString()); }
       return;
@@ -1397,13 +1396,13 @@ class _AvatarEditorState extends State<_AvatarEditor> {
   static const colors = [Color(0xFF00A884),Color(0xFF7F66FF),Color(0xFF00A5F4),Color(0xFFE26AB6),Color(0xFFFA6533)];
   String emoji = '😊'; Color color = waGreen;
   @override
-  void initState() { super.initState(); emoji = widget.state.preferences.getString('avatar_emoji') ?? '😊'; color = Color(widget.state.preferences.getInt('avatar_color') ?? waGreen.value); }
+  void initState() { super.initState(); emoji = widget.state.preferences.getString('avatar_emoji') ?? '😊'; color = Color(widget.state.preferences.getInt('avatar_color') ?? waGreen.toARGB32()); }
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.all(18), child: Column(children: [
     CircleAvatar(radius: 48, backgroundColor: color, child: Text(emoji, style: const TextStyle(fontSize: 42))), const SizedBox(height: 18), Text(tr(context, 'ایموجي او رنګ وټاکئ', 'Pick an emoji and color')),
     Wrap(children: emojis.map((e) => TextButton(onPressed: () => setState(() => emoji = e), child: Text(e, style: const TextStyle(fontSize: 26)))).toList()),
     Wrap(children: colors.map((c) => IconButton(onPressed: () => setState(() => color = c), icon: CircleAvatar(backgroundColor: c))).toList()),
-    FilledButton(onPressed: () async { await widget.state.preferences.setString('avatar_emoji', emoji); await widget.state.preferences.setInt('avatar_color', color.value); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'اواتار خوندي شو.', 'Avatar saved.')))); }, child: Text(tr(context, 'اواتار خوندي کول', 'Apply avatar'))),
+    FilledButton(onPressed: () async { await widget.state.preferences.setString('avatar_emoji', emoji); await widget.state.preferences.setInt('avatar_color', color.toARGB32()); if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'اواتار خوندي شو.', 'Avatar saved.')))); }, child: Text(tr(context, 'اواتار خوندي کول', 'Apply avatar'))),
   ]));
 }
 

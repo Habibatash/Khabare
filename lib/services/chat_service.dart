@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'app_backend.dart';
 
 class ChatService {

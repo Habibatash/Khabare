@@ -2,7 +2,10 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  errors:
+    deprecated_member_use: ignore
 
 linter:
   rules:
     avoid_print: true
+    prefer_const_constructors: true

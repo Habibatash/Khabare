@@ -16,7 +16,7 @@ class KhabareBackend {
     try {
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
-        anonKey: AppConfig.supabaseAnonKey,
+        publishableKey: AppConfig.supabaseAnonKey,
       );
       return KhabareBackend._(Supabase.instance.client);
     } catch (_) {
