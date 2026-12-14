@@ -44,3 +44,24 @@ dart run flutter_launcher_icons
 flutter analyze
 flutter test
 flutter build apk --release
+
+
+## Phase 2 — device security and sign-in usability
+
+- **Device App Lock:** the app can require Android biometrics or the device's secure screen credential when opened and after returning from the background. This is local device protection; it is not server-side two-factor authentication.
+- **OTP resend cooldown:** the verification screen shows a 15-second countdown before allowing another email code request. It clears the previous code when a resend succeeds and explains that only the latest email code should be used.
+- **AMOLED-style dark theme:** new installs use the dark green/black theme shown in the visual reference. The user can still switch to Light mode in Settings.
+- Android biometric integration requires Android API 24 or newer and a secure device lock configured in Android Settings.
+
+### Enable App Lock on Android
+
+1. On the phone, open Android Settings → Security / Biometrics and set a screen PIN, pattern, fingerprint or face unlock.
+2. Open Khabare → Settings → Account.
+3. Turn on **App lock** and approve the Android system authentication prompt.
+4. Move Khabare to the background and reopen it. It should request the device authentication again.
+
+The app's local App Lock does not encrypt chat rows on Supabase, and it must not be described as End-to-End Encryption. E2EE, server-enforced privacy controls, push notifications, real linked devices and real voice/video calls remain separate Phase 2/3 engineering tasks.
+
+### Credential handling
+
+Only public client configuration belongs in the Flutter app: Supabase project URL + anon/publishable key, Cloudinary cloud name, and a restricted unsigned upload preset. SMTP passwords, database passwords, Cloudinary API secrets, LiveKit API secrets and Firebase service-account private keys must remain server-side. Credentials previously shown in screenshots are considered exposed and must be rotated before use.
