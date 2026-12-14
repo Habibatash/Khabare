@@ -33,7 +33,7 @@ The Cloudinary unsigned preset should be restricted by allowed formats, file siz
 
 ## Remaining limitations
 
-The supplied schema has no dedicated tables for calls, community metadata, linked devices, broadcast lists, or block lists. Calls and device linking remain simulations/previews; communities are represented by group chats; block/report controls are not yet backed by a secure server-side moderation system. Push notifications, device contacts integration and end-to-end encryption are not yet implemented.
+The supplied schema has no dedicated tables for calls, community metadata, linked devices, broadcast lists, or block lists. Calls and device linking remain simulations/previews; communities are represented by group chats; block/report controls are backed by the Phase 2 database migration once it is applied. Push notifications, device contacts integration and end-to-end encryption are not yet implemented.
 
 The current messages.is_starred column is a shared boolean, not a per-user star relation. A separate per-user star table is needed for WhatsApp-like behavior.
 
