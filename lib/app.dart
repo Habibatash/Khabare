@@ -2041,63 +2041,83 @@ class _CommunitiesTabState extends State<CommunitiesTab> {
 class CallsTab extends StatelessWidget {
   const CallsTab({super.key, required this.state});
   final AppState state;
+
   @override
-  Widget build(BuildContext context) {
-    const calls = [('احمد', 'call_received', '09:02'), ('کورنۍ', 'call_made', 'پرون'), ('زرمنه', 'videocam', 'یکشنبه')];
-    return ListView(children: [
-      ListTile(leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.link, color: Colors.white)), title: Text(tr(context, 'د زنګ لینک جوړول', 'Create call link')),
-        subtitle: Text(tr(context, 'د یوځای کېدو لپاره لینک شریک کړئ', 'Share a link to join')), onTap: () async {
-          final link = 'https://khabare.app/call/${DateTime.now().millisecondsSinceEpoch}';
-          await Clipboard.setData(ClipboardData(text: link));
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr(context, 'د زنګ لینک کاپي شو.', 'Call link copied.'))));
-        }),
-      const Divider(), Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'وروستي زنګونه', 'Recent calls'), style: const TextStyle(fontWeight: FontWeight.w700))),
-      ...calls.map((call) => ListTile(leading: _Avatar(name: call.$1), title: Text(call.$1), subtitle: Text(call.$3),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SimulatedCallScreen(name: call.$1, video: false))), icon: const Icon(Icons.call, color: waGreen)),
-          IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SimulatedCallScreen(name: call.$1, video: true))), icon: const Icon(Icons.videocam, color: waGreen)),
-        ]))),
-      Padding(padding: const EdgeInsets.all(16), child: Text(tr(context, 'زنګونه نمونه‌ییز دي؛ په سکیما کې د زنګونو د تاریخ جدول نشته.', 'Calls are simulated because the supplied schema has no call-history table.'), style: const TextStyle(fontSize: 12))),
-    ]);
-  }
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(18),
+    children: [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const CircleAvatar(
+          backgroundColor: waGreen,
+          child: Icon(Icons.link_rounded, color: Colors.white),
+        ),
+        title: Text(tr(context, 'د زنګ لینک', 'Call link')),
+        subtitle: Text(tr(context, 'د زنګ خدمت تر اوسه نه دی نښلول شوی.', 'Calling service is not connected yet.')),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => const CallSetupScreen(),
+        )),
+      ),
+      const Divider(height: 28),
+      Text(
+        tr(context, 'وروستي زنګونه', 'Recent calls'),
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+      ),
+      const SizedBox(height: 80),
+      const Icon(Icons.call_end_rounded, size: 54, color: Colors.grey),
+      const SizedBox(height: 14),
+      Center(
+        child: Text(
+          tr(context, 'تر اوسه د زنګونو تاریخ نشته.', 'No call history yet.'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+      ),
+      const SizedBox(height: 18),
+      Center(
+        child: TextButton(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => const CallSetupScreen(),
+          )),
+          child: Text(tr(context, 'د زنګ خدمت د فعالولو معلومات', 'How to enable calling')),
+        ),
+      ),
+    ],
+  );
 }
 
-class SimulatedCallScreen extends StatefulWidget {
-  const SimulatedCallScreen({super.key, required this.name, required this.video});
-  final String name;
-  final bool video;
-  @override
-  State<SimulatedCallScreen> createState() => _SimulatedCallScreenState();
-}
+class CallSetupScreen extends StatelessWidget {
+  const CallSetupScreen({super.key});
 
-class _SimulatedCallScreenState extends State<SimulatedCallScreen> {
-  Timer? timer;
-  int seconds = 0;
-  bool muted = false;
-  bool speaker = false;
   @override
-  void initState() { super.initState(); timer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() => seconds++); }); }
-  @override
-  void dispose() { timer?.cancel(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) => Scaffold(backgroundColor: darkBg, body: SafeArea(child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-    const SizedBox(height: 25), Column(children: [CircleAvatar(radius: 50, backgroundColor: waGreen, child: Text(String.fromCharCodes(widget.name.runes.take(1)), style: const TextStyle(color: Colors.white, fontSize: 34))),
-      const SizedBox(height: 18), Text(widget.name, style: const TextStyle(color: Colors.white, fontSize: 24)), const SizedBox(height: 8),
-      Text(widget.video ? tr(context, 'د ویډیو زنګ نمونه', 'Video call preview') : '${tr(context, 'زنګ وهل کېږي', 'Calling')}  ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}', style: const TextStyle(color: Colors.white70))]),
-    Padding(padding: const EdgeInsets.only(bottom: 30), child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-      _CallControl(icon: muted ? Icons.mic_off : Icons.mic, label: tr(context, 'مایک', 'Mute'), onTap: () => setState(() => muted = !muted)),
-      _CallControl(icon: speaker ? Icons.volume_up : Icons.volume_down, label: tr(context, 'غږ', 'Speaker'), onTap: () => setState(() => speaker = !speaker)),
-      _CallControl(icon: Icons.call_end, label: tr(context, 'پای', 'End'), color: Colors.red, onTap: () => Navigator.pop(context)),
-    ])),
-  ])));
-}
-
-class _CallControl extends StatelessWidget {
-  const _CallControl({required this.icon, required this.label, required this.onTap, this.color = waGreen});
-  final IconData icon; final String label; final VoidCallback onTap; final Color color;
-  @override
-  Widget build(BuildContext context) => Column(children: [CircleAvatar(radius: 27, backgroundColor: color, child: IconButton(onPressed: onTap, color: Colors.white, icon: Icon(icon))),
-    const SizedBox(height: 7), Text(label, style: const TextStyle(color: Colors.white70))]);
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr(context, 'غږیز او ویډیويي زنګونه', 'Voice and video calls'))),
+    body: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.video_call_outlined, color: waGreen, size: 72),
+          const SizedBox(height: 20),
+          Text(
+            tr(context, 'د زنګ سرور ته اړتیا ده', 'A calling server is required'),
+            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            tr(
+              context,
+              'د واقعي غږیزو او ویډیويي زنګونو لپاره باید LiveKit یا WebRTC د خوندي Token سرور او TURN خدمت سره ونښلول شي. زاړه افشا شوي Secretونه نه کاروو.',
+              'Real voice and video calls need LiveKit or WebRTC with a secure token server and TURN service. Previously exposed secrets must not be reused.',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(height: 1.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class ChatScreen extends StatefulWidget {
@@ -2243,7 +2263,13 @@ class _ChatScreenState extends State<ChatScreen> {
           : InkWell(onTap: _info, child: Row(children: [_Avatar(name: (widget.chat['name'] ?? '?').toString(), url: widget.chat['avatar_url']?.toString(), radius: 20), const SizedBox(width: 10), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text((widget.chat['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17)), Text(tr(context, 'آنلاین', 'online'), style: const TextStyle(fontSize: 11, color: Colors.white70))]))])),
         actions: [
           IconButton(onPressed: () => setState(() { searching = !searching; searchText = ''; search.clear(); }), icon: Icon(searching ? Icons.close : Icons.search)),
-          IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SimulatedCallScreen(name: (widget.chat['name'] ?? '').toString(), video: true))), icon: const Icon(Icons.videocam_outlined)),
+          IconButton(
+            tooltip: tr(context, 'ویډیويي زنګ', 'Video call'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const CallSetupScreen(),
+            )),
+            icon: const Icon(Icons.videocam_outlined),
+          ),
           PopupMenuButton<String>(onSelected: (value) { if (value == 'info') _info(); if (value == 'starred') Navigator.push(context, MaterialPageRoute(builder: (_) => StarredMessagesScreen(state: widget.state, service: service))); }, itemBuilder: (context) => [
             PopupMenuItem(value: 'info', child: Text(tr(context, 'د تماس معلومات', 'Contact info'))), PopupMenuItem(value: 'starred', child: Text(tr(context, 'ستوري شوي پیغامونه', 'Starred messages'))),
           ]),
@@ -2864,12 +2890,54 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
 class LinkedDevicesScreen extends StatelessWidget {
   const LinkedDevicesScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: Text(tr(context, 'نښلول شوي وسایل', 'Linked devices'))), body: ListView(padding: const EdgeInsets.all(18), children: [
-    const SizedBox(height: 24), const Icon(Icons.devices, size: 65, color: waGreen), const SizedBox(height: 18), Text(tr(context, 'خپل حساب پر نورو وسایلو وکاروئ.', 'Use your account on other devices.'), textAlign: TextAlign.center), const SizedBox(height: 18),
-    OutlinedButton.icon(onPressed: () => showDialog<void>(context: context, builder: (context) => AlertDialog(title: Text(tr(context, 'وسیله ونښلوئ', 'Link a device')), content: Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.qr_code_2, size: 145), Text(tr(context, 'دا QR یوازې د نمونې لپاره دی او حقیقي وسیله نه نښلوي.', 'This preview QR does not perform real device pairing.'))]), actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr(context, 'بندول', 'Close')))])), icon: const Icon(Icons.qr_code_scanner), label: Text(tr(context, 'وسیله ونښلوئ', 'Link a device'))),
-    const Divider(height: 38), ListTile(leading: const Icon(Icons.computer), title: Text(tr(context, 'دا وسیله', 'This device')), subtitle: Text(tr(context, 'فعاله ناسته', 'Active session')), trailing: const Icon(Icons.check_circle, color: waBright)),
-  ]));
+  Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr(context, 'نښلول شوي وسایل', 'Linked devices'))),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const SizedBox(height: 24),
+          const Icon(Icons.devices_rounded, size: 64, color: waGreen),
+          const SizedBox(height: 16),
+          Text(
+            tr(context, 'دا وسیله', 'This device'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: Chip(
+              avatar: const Icon(Icons.check_circle, color: waBright, size: 18),
+              label: Text(tr(context, 'اوسنی فعاله ناسته', 'Current active session')),
+            ),
+          ),
+          const SizedBox(height: 22),
+          ListTile(
+            leading: const Icon(Icons.fingerprint),
+            title: Text(tr(context, 'د وسیلې اپ قلف', 'Device app lock')),
+            subtitle: Text(
+              state.appLockEnabled
+                  ? tr(context, 'فعال دی', 'Enabled')
+                  : tr(context, 'غیرفعال دی', 'Disabled'),
+            ),
+          ),
+          const Divider(),
+          Text(
+            tr(
+              context,
+              'د نورو موبایلونو یا کمپیوټرونو نښلول لا نه دي فعال شوي. د QR جوړول تر هغې نه ښکاره کېږي چې خوندي یوځلي Pairing Token او د سرور د تایید بهیر جوړ نه شي.',
+              'Linking another phone or computer is not enabled yet. A QR code will only be shown after a secure one-time pairing token and server-side approval flow are implemented.',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(height: 1.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ErrorView extends StatelessWidget {
