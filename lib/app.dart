@@ -16,6 +16,7 @@ import 'services/app_backend.dart';
 import 'services/auth_validation.dart';
 import 'services/chat_service.dart';
 import 'services/channel_service.dart';
+import 'services/contact_discovery.dart';
 import 'services/device_security.dart';
 import 'services/secure_chat_lock.dart';
 
@@ -1534,6 +1535,20 @@ class _NewChatScreenState extends State<NewChatScreen> {
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupComposerScreen(state: widget.state, service: widget.service, broadcast: false)))),
       ListTile(leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.campaign, color: Colors.white)), title: Text(tr(context, 'نوی بروډکاسټ', 'New broadcast')),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => GroupComposerScreen(state: widget.state, service: widget.service, broadcast: true)))),
+      ListTile(
+        leading: const CircleAvatar(
+          backgroundColor: Color(0xFF1D6B55),
+          child: Icon(Icons.contacts_outlined, color: Colors.white),
+        ),
+        title: Text(tr(context, 'د موبایل له تماسونو ملګري پیدا کړئ', 'Find friends from contacts')),
+        subtitle: Text(tr(context, 'د تماس نومونه یوازې په موبایل کې پاتې کېږي', 'Contact names stay on this device')),
+        onTap: () => Navigator.push(context, MaterialPageRoute(
+          builder: (_) => ContactsSyncScreen(
+            state: widget.state,
+            chatService: widget.service,
+          ),
+        )),
+      ),
       ListTile(leading: const CircleAvatar(backgroundColor: waGreen, child: Icon(Icons.person_add, color: Colors.white)), title: Text(tr(context, 'نوی تماس', 'New contact')),
         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NewContactScreen(service: widget.service)))),
       const Divider(height: 1),
@@ -1560,6 +1575,237 @@ class _NewChatScreenState extends State<NewChatScreen> {
         });
       })),
     ]),
+  );
+}
+
+class ContactsSyncScreen extends StatefulWidget {
+  const ContactsSyncScreen({
+    super.key,
+    required this.state,
+    required this.chatService,
+  });
+  final AppState state;
+  final ChatService chatService;
+
+  @override
+  State<ContactsSyncScreen> createState() => _ContactsSyncScreenState();
+}
+
+class _ContactsSyncScreenState extends State<ContactsSyncScreen> {
+  late final ContactDiscoveryService discovery;
+  List<ContactMatch> matches = const [];
+  bool loading = false;
+  int completedBatches = 0;
+  int totalBatches = 0;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    discovery = ContactDiscoveryService(
+      widget.state.backend,
+      widget.state.userId,
+      demo: widget.state.demoMode,
+    );
+  }
+
+  Future<void> _sync() async {
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr(context, 'د تماسونو محرمیت', 'Contacts privacy')),
+        content: Text(
+          tr(
+            context,
+            'د موبایل د تماسونو نومونه او ایمیلونه نه پورته کېږي. یوازې د شمېرې ارزښتونه د ثبت شوو خبرو حسابونو سره د موندلو لپاره Supabase ته استول کېږي. دا معلومات د تماسونو په لېست کې نه ساتل کېږي. اجازه ورکوئ؟',
+            'Contact names and emails are not uploaded. Phone numbers are sent to Supabase only to match registered Khabare accounts. They are not saved as an address book. Continue?',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(tr(context, 'نه', 'Not now')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(tr(context, 'اجازه ورکوم', 'Continue')),
+          ),
+        ],
+      ),
+    );
+    if (allowed != true || !mounted) return;
+
+    setState(() {
+      loading = true;
+      error = null;
+      matches = const [];
+      completedBatches = 0;
+      totalBatches = 0;
+    });
+    try {
+      final result = await discovery.findRegisteredContacts(
+        onProgress: (completed, total) {
+          if (mounted) {
+            setState(() {
+              completedBatches = completed;
+              totalBatches = total;
+            });
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() => matches = result);
+    } catch (exception) {
+      if (mounted) setState(() => error = exception.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _open(ContactMatch match) async {
+    try {
+      final id = await widget.chatService.createDirectChat({
+        'id': match.id,
+        'name': match.contactName,
+        'phone': match.phone,
+        'avatar_url': match.avatarUrl,
+      });
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          state: widget.state,
+          chat: {
+            'id': id,
+            'name': match.contactName,
+            'is_group': false,
+            'avatar_url': match.avatarUrl,
+          },
+        ),
+      ));
+    } catch (exception) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(exception.toString())),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(tr(context, 'د موبایل تماسونه', 'Phone contacts'))),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            tr(
+              context,
+              'هغه خلک ومومئ چې په خبرو کې حساب لري. نومونه په موبایل کې پاتې کېږي.',
+              'Find people who already use Khabare. Contact names stay on your phone.',
+            ),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              height: 1.5,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: loading ? null : _sync,
+              icon: loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+              label: Text(
+                loading
+                    ? tr(
+                        context,
+                        'تماسونه لټول کېږي ($completedBatches/$totalBatches)',
+                        'Matching contacts ($completedBatches/$totalBatches)',
+                      )
+                    : tr(context, 'تماسونه همغږي کول', 'Find Khabare users'),
+              ),
+            ),
+          ),
+        ),
+        if (loading) const LinearProgressIndicator(),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              error!,
+              style: const TextStyle(color: Colors.redAccent),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (!loading && matches.isNotEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 18, 16, 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                tr(context, 'په خبرو کې ثبت شوي تماسونه', 'Contacts on Khabare'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        Expanded(
+          child: loading
+              ? const Center(child: CircularProgressIndicator())
+              : matches.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          error == null
+                              ? tr(
+                                  context,
+                                  'د موندلو لپاره د تماسونو د همغږي تڼۍ کېکاږئ.',
+                                  'Tap Find Khabare users to match your contacts.',
+                                )
+                              : tr(
+                                  context,
+                                  'تماسونه ونه موندل شول. اجازه او انټرنېټ وګورئ.',
+                                  'Contacts could not be matched. Check permission and internet.',
+                                ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: matches.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                      itemBuilder: (context, index) {
+                        final match = matches[index];
+                        return ListTile(
+                          leading: _Avatar(
+                            name: match.contactName,
+                            url: match.avatarUrl,
+                          ),
+                          title: Text(match.contactName),
+                          subtitle: Text(
+                            '${match.profileName} • ${match.phone}',
+                            textDirection: TextDirection.ltr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: const Icon(Icons.chat_bubble_outline, color: waGreen),
+                          onTap: () => _open(match),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    ),
   );
 }
 
