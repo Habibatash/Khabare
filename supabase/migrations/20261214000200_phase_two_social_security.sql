@@ -182,6 +182,12 @@ begin
   if p_chat_id is not null and not private.is_chat_member(p_chat_id, auth.uid()) then
     raise exception 'Chat access denied';
   end if;
+  if p_chat_id is not null and not exists (
+    select 1 from public.chat_members cm
+    where cm.chat_id = p_chat_id and cm.user_id = p_reported_user_id
+  ) then
+    raise exception 'Reported user is not a member of this chat';
+  end if;
   insert into public.user_reports(reporter_id, reported_user_id, chat_id, reason, details)
   values (auth.uid(), p_reported_user_id, p_chat_id, p_reason, coalesce(p_details,''))
   returning id into v_id;
@@ -248,9 +254,12 @@ begin
   where r.message_id = m.id and m.chat_id = p_chat_id
     and r.user_id = auth.uid() and m.sender_id <> auth.uid();
   get diagnostics v_count = row_count;
+  update public.messages m set status = 'delivered'
+  where m.chat_id = p_chat_id and m.sender_id <> auth.uid() and m.status = 'sent'
+    and exists (select 1 from public.chats c where c.id = p_chat_id and c.is_group = false);
   return v_count;
 end;
-$$;
+$;
 
 create or replace function public.mark_chat_read(p_chat_id uuid)
 returns integer language plpgsql security definer set search_path = ''
@@ -269,7 +278,8 @@ begin
     and r.read_at is null;
   get diagnostics v_updated = row_count;
   update public.messages m set status = 'read'
-  where m.chat_id = p_chat_id and m.sender_id <> v_user_id and m.status <> 'read';
+  where m.chat_id = p_chat_id and m.sender_id <> v_user_id and m.status <> 'read'
+    and exists (select 1 from public.chats c where c.id = p_chat_id and c.is_group = false);
   return v_updated;
 end;
 $$;
