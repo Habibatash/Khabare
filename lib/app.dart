@@ -55,7 +55,8 @@ class AppState extends ChangeNotifier {
         final row = await client!.from('profiles').select().eq('id', user!.id).maybeSingle();
         if (row != null) {
           profile = Map<String, dynamic>.from(row);
-          profileReady = true;
+          // Repair legacy email-auth profiles whose phone was saved as ''.
+          profileReady = (row['phone'] ?? '').toString().trim().isNotEmpty;
         }
       } catch (_) {
         profileReady = false;
@@ -89,10 +90,32 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final savedPhone = current.phone ??
-        (pendingPhone.isNotEmpty
-            ? pendingPhone
-            : (profile['phone'] ?? current.userMetadata?['phone'] ?? ''));
+    final authPhone = (current.phone ?? '').trim();
+    final pending = pendingPhone.trim();
+    final profilePhone = (profile['phone'] ?? '').toString().trim();
+    final metadataPhone = (current.userMetadata?['phone'] ?? '').toString().trim();
+    // Supabase can return an empty string (not null) for email-auth users.
+    final savedPhone = authPhone.isNotEmpty
+        ? authPhone
+        : pending.isNotEmpty
+            ? pending
+            : profilePhone.isNotEmpty
+                ? profilePhone
+                : metadataPhone;
+
+    if (savedPhone.isEmpty) {
+      throw StateError('د موبایل شمېره نشته. بېرته لاړ شئ او شمېره ولیکئ.');
+    }
+
+    final phoneOwner = await client!
+        .from('profiles')
+        .select('id')
+        .eq('phone', savedPhone)
+        .neq('id', current.id)
+        .maybeSingle();
+    if (phoneOwner != null) {
+      throw StateError('دا موبایل شمېره له بل حساب سره ثبت ده.');
+    }
 
     final data = <String, dynamic>{
       'id': current.id,
@@ -103,7 +126,8 @@ class AppState extends ChangeNotifier {
       'is_online': true,
       'last_seen': DateTime.now().toUtc().toIso8601String(),
     };
-    await client!.from('profiles').upsert(data);
+    // The authenticated user ID is the profile identity, not the phone.
+    await client!.from('profiles').upsert(data, onConflict: 'id');
     profile = data;
     profileReady = true;
     notifyListeners();
@@ -349,7 +373,9 @@ class _PhoneEntryScreenState extends State<PhoneEntryScreen> {
     }
 
     setState(() => busy = true);
-    final phone = '$prefix$digits';
+    // Convert national numbers such as 0700... to E.164 (+93700...).
+    final nationalDigits = digits.startsWith('0') ? digits.substring(1) : digits;
+    final phone = '$prefix$nationalDigits';
     try {
       await widget.state.client!.auth.signInWithOtp(
         email: address,
@@ -520,8 +546,11 @@ class _OtpScreenState extends State<OtpScreen> {
           .eq('id', currentUser.id)
           .maybeSingle();
 
+      final existingPhone =
+          (existingProfile?['phone'] ?? '').toString().trim();
       if (existingProfile != null &&
-          (existingProfile['phone'] ?? '').toString() != widget.phone) {
+          existingPhone.isNotEmpty &&
+          existingPhone != widget.phone) {
         await widget.state.client!.auth.signOut();
         widget.state.user = null;
         throw StateError(
