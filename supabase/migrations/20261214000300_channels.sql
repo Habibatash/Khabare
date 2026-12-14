@@ -53,16 +53,54 @@ revoke all on table public.channels, public.channel_members, public.channel_post
 grant select on table public.channels, public.channel_members, public.channel_posts
   to authenticated;
 
+create or replace function private.is_channel_member(
+  p_channel_id uuid,
+  p_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select exists (
+    select 1
+    from public.channel_members cm
+    where cm.channel_id = p_channel_id
+      and cm.user_id = p_user_id
+  );
+$;
+
+create or replace function private.is_channel_owner(
+  p_channel_id uuid,
+  p_user_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select exists (
+    select 1
+    from public.channels c
+    where c.id = p_channel_id
+      and c.owner_id = p_user_id
+  );
+$;
+
+revoke all on function private.is_channel_member(uuid, uuid) from public, anon;
+revoke all on function private.is_channel_owner(uuid, uuid) from public, anon;
+grant execute on function private.is_channel_member(uuid, uuid) to authenticated;
+grant execute on function private.is_channel_owner(uuid, uuid) to authenticated;
+
 drop policy if exists channels_select_public_or_owner on public.channels;
 create policy channels_select_public_or_owner on public.channels
 for select to authenticated
 using (
   is_public
   or owner_id = (select auth.uid())
-  or exists (
-    select 1 from public.channel_members cm
-    where cm.channel_id = id and cm.user_id = (select auth.uid())
-  )
+  or private.is_channel_member(id, (select auth.uid()))
 );
 
 drop policy if exists channel_members_select_self_or_owner on public.channel_members;
@@ -70,10 +108,7 @@ create policy channel_members_select_self_or_owner on public.channel_members
 for select to authenticated
 using (
   user_id = (select auth.uid())
-  or exists (
-    select 1 from public.channels c
-    where c.id = channel_id and c.owner_id = (select auth.uid())
-  )
+  or private.is_channel_owner(channel_id, (select auth.uid()))
 );
 
 drop policy if exists channel_posts_select_public_or_member on public.channel_posts;
@@ -86,10 +121,7 @@ using (
       and (
         c.is_public
         or c.owner_id = (select auth.uid())
-        or exists (
-          select 1 from public.channel_members cm
-          where cm.channel_id = c.id and cm.user_id = (select auth.uid())
-        )
+        or private.is_channel_member(c.id, (select auth.uid()))
       )
   )
 );
