@@ -51,9 +51,9 @@ alter table public.user_privacy_settings enable row level security;
 revoke all on table public.message_receipts, public.user_blocks,
   public.user_reports, public.user_privacy_settings from public, anon, authenticated;
 grant select on table public.message_receipts to authenticated;
-grant select, insert, delete on table public.user_blocks to authenticated;
-grant select, insert on table public.user_reports to authenticated;
-grant select, insert, update on table public.user_privacy_settings to authenticated;
+grant select on table public.user_blocks to authenticated;
+grant select on table public.user_reports to authenticated;
+grant select on table public.user_privacy_settings to authenticated;
 
 drop policy if exists message_receipts_select_participant on public.message_receipts;
 create policy message_receipts_select_participant on public.message_receipts
