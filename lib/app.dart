@@ -1531,7 +1531,11 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     service = ChatService(widget.state.backend, widget.state.userId, demo: widget.state.demoMode);
-    stream = service.messageStream(chatId);
+    stream = service.messageStream(chatId).map((rows) {
+      unawaited(service.markDelivered(chatId));
+      unawaited(service.markRead(chatId));
+      return rows;
+    });
     service.markDelivered(chatId).catchError((Object _) {});
     service.markRead(chatId).catchError((Object _) {});
   }
